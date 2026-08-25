@@ -16,9 +16,12 @@ export function PatientExperience({ onBack }: PatientExperienceProps) {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.title}>Experiencia paciente</Text>
+        <View style={styles.heading}>
+          <Text style={styles.eyebrow}>ANXIETYWATCH</Text>
+          <Text style={styles.title}>Tu bienestar</Text>
+        </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Volver" onPress={onBack}>
-          <Text style={styles.back}>Volver</Text>
+          <Text style={styles.back}>Desvincular</Text>
         </Pressable>
       </View>
       <View style={styles.tabs}>
@@ -57,8 +60,9 @@ function Tab({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#0D1715',
+    backgroundColor: '#F6F8F7',
     flex: 1,
+    padding: 20,
   },
   header: {
     alignItems: 'center',
@@ -66,15 +70,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 16,
   },
+  heading: { flex: 1, flexShrink: 1 },
+  eyebrow: { color: '#6F8F83', fontSize: 11, fontWeight: '800', letterSpacing: 1.3 },
   title: {
-    color: '#F2F7F5',
-    fontSize: 22,
+    color: '#1F332D',
+    fontSize: 28,
     fontWeight: '700',
+    marginTop: 5,
   },
   back: {
-    color: '#9FE0C8',
+    color: '#6F8F83',
     fontSize: 14,
     fontWeight: '700',
+    marginLeft: 12,
   },
   tabs: {
     flexDirection: 'row',

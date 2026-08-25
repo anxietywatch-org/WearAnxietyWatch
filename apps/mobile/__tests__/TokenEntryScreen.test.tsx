@@ -1,0 +1,114 @@
+import React from 'react';
+import ReactTestRenderer from 'react-test-renderer';
+import { ActivityIndicator, Text, TextInput } from 'react-native';
+import { TokenEntryScreen } from '../src/access/TokenEntryScreen';
+import type { TokenAccessSource } from '../src/access/tokenAccess';
+
+function renderScreen(source: TokenAccessSource) {
+  let renderer: ReactTestRenderer.ReactTestRenderer | null = null;
+  ReactTestRenderer.act(() => {
+    renderer = ReactTestRenderer.create(
+      <TokenEntryScreen onSuccess={jest.fn()} source={source} />,
+    );
+  });
+  return renderer!;
+}
+
+function textValues(renderer: ReactTestRenderer.ReactTestRenderer) {
+  return renderer.root.findAllByType(Text).map(node => node.props.children);
+}
+
+describe('TokenEntryScreen', () => {
+  test('renderiza la entrada de token', () => {
+    const renderer = renderScreen({ validateToken: jest.fn() });
+    expect(textValues(renderer)).toContain('Bienvenido a tu espacio de calma.');
+    expect(renderer.root.findByProps({ accessibilityLabel: 'Continuar' })).toBeTruthy();
+  });
+
+  test('no continúa con código vacío', () => {
+    const source = { validateToken: jest.fn() };
+    const renderer = renderScreen(source);
+
+    ReactTestRenderer.act(() => {
+      renderer.root.findByProps({ accessibilityLabel: 'Continuar' }).props.onPress();
+    });
+
+    expect(source.validateToken).not.toHaveBeenCalled();
+    expect(textValues(renderer)).toContain('Escribe tu token de vinculación para continuar.');
+  });
+
+  test('muestra loading mientras valida', async () => {
+    let resolve: ((value: { code: string; role: 'patient' }) => void) | undefined;
+    const source = {
+      validateToken: jest.fn(
+        () => new Promise<{ code: string; role: 'patient' }>(done => (resolve = done)),
+      ),
+    };
+    const renderer = renderScreen(source);
+
+    await ReactTestRenderer.act(async () => {
+      renderer.root.findByType(TextInput).props.onChangeText('AW-PATI-ENT0-0001');
+    });
+    await ReactTestRenderer.act(async () => {
+      renderer.root.findByProps({ accessibilityLabel: 'Continuar' }).props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(renderer.root.findByType(ActivityIndicator)).toBeTruthy();
+    await ReactTestRenderer.act(async () => {
+      resolve!({ code: 'AW-PATI-ENT0-0001', role: 'patient' });
+      await Promise.resolve();
+    });
+  });
+
+  test('muestra error cuando el token es inválido', async () => {
+    const renderer = renderScreen({
+      validateToken: jest.fn(() => Promise.reject(new Error('Token inválido'))),
+    });
+
+    await ReactTestRenderer.act(async () => {
+      const input = renderer.root.findByType(TextInput);
+      input.props.onChangeText('AW-XXXX-XXXX-XXXX');
+    });
+    await ReactTestRenderer.act(async () => {
+      renderer.root.findByProps({ accessibilityLabel: 'Continuar' }).props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(textValues(renderer)).toContain('Token inválido');
+  });
+
+  test('muestra éxito y devuelve el rol validado', async () => {
+    jest.useFakeTimers();
+    const onSuccess = jest.fn();
+    let renderer: ReactTestRenderer.ReactTestRenderer | null = null;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(
+        <TokenEntryScreen
+          onSuccess={onSuccess}
+          source={{
+            validateToken: jest.fn(() =>
+              Promise.resolve({ code: 'AW-PATI-ENT0-0001', role: 'patient' as const }),
+            ),
+          }}
+        />,
+      );
+    });
+
+    await ReactTestRenderer.act(async () => {
+      const input = renderer!.root.findByType(TextInput);
+      input.props.onChangeText('AW-PATI-ENT0-0001');
+    });
+    await ReactTestRenderer.act(async () => {
+      renderer!.root.findByProps({ accessibilityLabel: 'Continuar' }).props.onPress();
+      await Promise.resolve();
+    });
+    expect(textValues(renderer!)).toContain('Token reconocido. Preparando tu experiencia…');
+
+    await ReactTestRenderer.act(async () => {
+      jest.advanceTimersByTime(350);
+    });
+    expect(onSuccess).toHaveBeenCalledWith({ code: 'AW-PATI-ENT0-0001', role: 'patient' });
+    jest.useRealTimers();
+  });
+});

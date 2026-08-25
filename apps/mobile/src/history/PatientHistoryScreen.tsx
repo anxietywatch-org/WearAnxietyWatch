@@ -6,7 +6,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { EmptyState, ErrorState, LoadingState } from '../ui/ScreenStates';
+import { EmptyState, ErrorState } from '../ui/ScreenStates';
 import type {
   PatientHistoryRecord,
   PatientHistorySource,
@@ -24,7 +24,7 @@ export function PatientHistoryScreen({ source }: PatientHistoryScreenProps) {
     return (
       <View style={styles.screen}>
         <ScreenHeader />
-        <LoadingState text="Cargando historial" />
+        <HistorySkeleton />
       </View>
     );
   }
@@ -96,15 +96,30 @@ function HistoryRecordCard({ record }: { record: PatientHistoryRecord }) {
   );
 }
 
+function HistorySkeleton() {
+  return (
+    <View testID="history-loading-skeleton">
+      <Text style={styles.loadingLabel}>Cargando historial</Text>
+      {[1, 2, 3].map(item => (
+        <View key={item} style={styles.skeletonCard}>
+          <View style={styles.skeletonShort} />
+          <View style={styles.skeletonLong} />
+          <View style={styles.skeletonMedium} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: {
-    backgroundColor: '#0D1715',
+    backgroundColor: '#F6F8F7',
     flex: 1,
     paddingHorizontal: 24,
     paddingVertical: 32,
   },
   scrollScreen: {
-    backgroundColor: '#0D1715',
+    backgroundColor: '#F6F8F7',
     flex: 1,
   },
   scrollContent: {
@@ -115,31 +130,47 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: 18,
   },
+  loadingLabel: { color: '#6F8F83', fontSize: 13, fontWeight: '700', marginBottom: 10 },
+  skeletonCard: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E0E9E5',
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 10,
+    marginBottom: 12,
+    padding: 16,
+  },
+  skeletonShort: { backgroundColor: '#E7EFEC', borderRadius: 6, height: 13, width: '42%' },
+  skeletonLong: { backgroundColor: '#E7EFEC', borderRadius: 6, height: 16, width: '74%' },
+  skeletonMedium: { backgroundColor: '#E7EFEC', borderRadius: 6, height: 13, width: '58%' },
   eyebrow: {
-    color: '#9FE0C8',
+    color: '#6F8F83',
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 1.2,
   },
   title: {
-    color: '#F2F7F5',
+    color: '#1F332D',
     fontSize: 34,
     fontWeight: '700',
     marginTop: 8,
   },
   subtitle: {
-    color: '#AEBDB8',
+    color: '#667A72',
     fontSize: 15,
     lineHeight: 22,
     marginTop: 8,
   },
   card: {
-    backgroundColor: '#14221F',
-    borderColor: '#24423A',
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E0E9E5',
     borderRadius: 18,
     borderWidth: 1,
     marginBottom: 12,
     padding: 16,
+    shadowColor: '#29443B',
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
   },
   cardHeader: {
     alignItems: 'center',
@@ -147,23 +178,25 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   date: {
-    color: '#E6F0EC',
+    color: '#29443B',
     fontSize: 16,
     fontWeight: '700',
+    flexShrink: 1,
   },
   time: {
-    color: '#89A39B',
+    color: '#6F8F83',
     fontSize: 13,
     fontWeight: '600',
+    marginLeft: 12,
   },
   intensity: {
-    color: '#9FE0C8',
+    color: '#6F8F83',
     fontSize: 15,
     fontWeight: '700',
     marginTop: 12,
   },
   detail: {
-    color: '#AEBDB8',
+    color: '#667A72',
     fontSize: 14,
     lineHeight: 20,
     marginTop: 6,

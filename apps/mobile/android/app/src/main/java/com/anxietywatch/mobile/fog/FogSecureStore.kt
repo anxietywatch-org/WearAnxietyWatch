@@ -58,6 +58,20 @@ class FogSecureStore private constructor(
         prefs.edit().remove(AUTH).remove(TOKEN).apply()
     }
 
+    fun getTokenAccessSession(): String? =
+        prefs.getString(TOKEN_ACCESS_SESSION, null)?.takeIf { it.isNotBlank() }
+
+    fun setTokenAccessSession(value: String?) {
+        prefs.edit().apply {
+            if (value.isNullOrBlank()) remove(TOKEN_ACCESS_SESSION)
+            else putString(TOKEN_ACCESS_SESSION, value)
+        }.apply()
+    }
+
+    fun clearTokenAccessSession() {
+        prefs.edit().remove(TOKEN_ACCESS_SESSION).apply()
+    }
+
     fun getIdentity(): String = prefs.getString(IDENTITY, null) ?: emptyIdentity()
 
     fun setIdentity(userId: String?, deviceId: String?, sessionId: String?, sequence: Long? = null) {
@@ -100,6 +114,7 @@ class FogSecureStore private constructor(
         private const val TOKEN = "token"
         private const val AUTH = "auth"
         private const val IDENTITY = "identity"
+        private const val TOKEN_ACCESS_SESSION = "token_access_session"
 
         private fun encryptedPrefs(context: Context): SharedPreferences =
             EncryptedSharedPreferences.create(

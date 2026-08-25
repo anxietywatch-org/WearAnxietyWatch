@@ -50,6 +50,25 @@ class FogSecureStoreTest {
         assertEquals("""{"token":"auth-token"}""", store.getAuth())
     }
 
+    @Test fun tokenAccessSessionIsIndependentFromAuthAndToken() {
+        val store = store()
+        store.setAuth("""{"token":"auth-token"}""")
+        store.setTokenAccessSession("""{"code":"AW-PATI-ENT0-0001","role":"patient"}""")
+
+        assertEquals(
+            """{"code":"AW-PATI-ENT0-0001","role":"patient"}""",
+            store.getTokenAccessSession(),
+        )
+        assertEquals("""{"token":"auth-token"}""", store.getAuth())
+        assertEquals("auth-token", store.getToken())
+
+        store.clearTokenAccessSession()
+
+        assertNull(store.getTokenAccessSession())
+        assertEquals("""{"token":"auth-token"}""", store.getAuth())
+        assertEquals("auth-token", store.getToken())
+    }
+
     @Test fun identityRoundTripAndSequence() {
         val store = store()
         store.setIdentity("user", "device", "session")

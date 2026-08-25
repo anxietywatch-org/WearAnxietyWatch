@@ -67,6 +67,15 @@ function ScreenHeader() {
 function ProfileCard({ profile }: { profile: PatientProfileData }) {
   return (
     <View style={styles.card}>
+      <View style={styles.profileTop}>
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{initials(profile.fullName)}</Text>
+        </View>
+        <View style={styles.profileIdentity}>
+          <Text style={styles.profileName}>{profile.fullName || 'Tu perfil'}</Text>
+          <Text style={styles.profileHint}>Información local</Text>
+        </View>
+      </View>
       <ProfileRow label="Nombre" value={profile.fullName} />
       <ProfileRow label="Correo" value={profile.email} />
       <ProfileRow label="Plan" value={profile.planId} />
@@ -84,6 +93,11 @@ function ProfileCard({ profile }: { profile: PatientProfileData }) {
   );
 }
 
+function initials(fullName?: string) {
+  const parts = fullName?.trim().split(/\s+/).filter(Boolean) ?? [];
+  return parts.slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'AW';
+}
+
 function ProfileRow({ label, value }: { label: string; value?: string }) {
   return (
     <View style={styles.row}>
@@ -95,7 +109,7 @@ function ProfileRow({ label, value }: { label: string; value?: string }) {
 
 const styles = StyleSheet.create({
   screen: {
-    backgroundColor: '#0D1715',
+    backgroundColor: '#F6F8F7',
     flex: 1,
     paddingHorizontal: 24,
     paddingVertical: 32,
@@ -104,44 +118,58 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   eyebrow: {
-    color: '#9FE0C8',
+    color: '#6F8F83',
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 1.2,
   },
   title: {
-    color: '#F2F7F5',
+    color: '#1F332D',
     fontSize: 34,
     fontWeight: '700',
     marginTop: 8,
   },
   subtitle: {
-    color: '#AEBDB8',
+    color: '#667A72',
     fontSize: 15,
     lineHeight: 22,
     marginTop: 8,
   },
   card: {
-    backgroundColor: '#14221F',
-    borderColor: '#24423A',
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E0E9E5',
     borderRadius: 18,
     borderWidth: 1,
     padding: 16,
   },
+  profileTop: { alignItems: 'center', flexDirection: 'row', marginBottom: 8 },
+  avatar: {
+    alignItems: 'center',
+    backgroundColor: '#DDE9E4',
+    borderRadius: 30,
+    height: 60,
+    justifyContent: 'center',
+    width: 60,
+  },
+  avatarText: { color: '#527568', fontSize: 20, fontWeight: '800' },
+  profileIdentity: { marginLeft: 12 },
+  profileName: { color: '#29443B', fontSize: 18, fontWeight: '700' },
+  profileHint: { color: '#7D8E87', fontSize: 13, marginTop: 3 },
   row: {
-    borderBottomColor: '#24423A',
+    borderBottomColor: '#E0E9E5',
     borderBottomWidth: 1,
     paddingVertical: 12,
   },
   label: {
-    color: '#89A39B',
+    color: '#6F8F83',
     fontSize: 12,
     textTransform: 'uppercase',
   },
   value: {
-    color: '#E6F0EC',
+    color: '#29443B',
     fontSize: 16,
     fontWeight: '600',
+    flexShrink: 1,
     marginTop: 6,
   },
 });

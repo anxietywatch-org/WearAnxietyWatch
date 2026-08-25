@@ -117,6 +117,23 @@ class WearFogModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun getTokenAccessSession(promise: Promise) {
+        promise.resolve(secureStore.getTokenAccessSession() ?: "")
+    }
+
+    @ReactMethod
+    fun setTokenAccessSession(value: String, promise: Promise) {
+        secureStore.setTokenAccessSession(value)
+        promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun clearTokenAccessSession(promise: Promise) {
+        secureStore.clearTokenAccessSession()
+        promise.resolve(true)
+    }
+
+    @ReactMethod
     fun getToken(promise: Promise) = promise.resolve(secureStore.getToken() ?: "")
 
     @ReactMethod
