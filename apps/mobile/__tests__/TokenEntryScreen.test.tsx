@@ -1,6 +1,12 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { ActivityIndicator, Text, TextInput } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  ScrollView,
+  Text,
+  TextInput,
+} from 'react-native';
 import { TokenEntryScreen } from '../src/access/TokenEntryScreen';
 import type { TokenAccessSource } from '../src/access/tokenAccess';
 
@@ -23,6 +29,14 @@ describe('TokenEntryScreen', () => {
     const renderer = renderScreen({ validateToken: jest.fn() });
     expect(textValues(renderer)).toContain('Bienvenido a tu espacio de calma.');
     expect(renderer.root.findByProps({ accessibilityLabel: 'Continuar' })).toBeTruthy();
+  });
+
+  test('mantiene el formulario preparado para teclado y desplazamiento', () => {
+    const renderer = renderScreen({ validateToken: jest.fn() });
+
+    expect(renderer.root.findByType(KeyboardAvoidingView)).toBeTruthy();
+    expect(renderer.root.findByType(ScrollView).props.keyboardShouldPersistTaps).toBe('handled');
+    expect(renderer.root.findByType(TextInput).props.returnKeyType).toBe('done');
   });
 
   test('no continúa con código vacío', () => {

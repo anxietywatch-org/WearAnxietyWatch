@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -61,57 +63,66 @@ export function TokenEntryScreen({ onSuccess, source = tokenAccessMockSource }: 
   }
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={styles.keyboardAvoidingView}
     >
-      <View style={styles.brandMark}>
-        <Text style={styles.brandMarkText}>A</Text>
-      </View>
-      <Text style={styles.brand}>AnxietyWatch</Text>
-      <Text style={styles.eyebrow}>CUIDADO CONECTADO</Text>
-      <Text style={styles.title}>Bienvenido a tu espacio de calma.</Text>
-      <Text style={styles.description}>
-        Introduce el token que te compartieron para abrir la experiencia de paciente o cuidador.
-      </Text>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.brandMark}>
+          <Text style={styles.brandMarkText}>A</Text>
+        </View>
+        <Text style={styles.brand}>AnxietyWatch</Text>
+        <Text style={styles.eyebrow}>CUIDADO CONECTADO</Text>
+        <Text style={styles.title}>Bienvenido a tu espacio de calma.</Text>
+        <Text style={styles.description}>
+          Introduce el token que te compartieron para abrir la experiencia de paciente o cuidador.
+        </Text>
 
-      <View style={styles.card}>
-        <Text style={styles.label}>Token de vinculación</Text>
-        <TextInput
-          autoCapitalize="characters"
-          autoCorrect={false}
-          editable={status !== 'loading'}
-          onChangeText={value => {
-            setCode(value.toUpperCase());
-            if (status !== 'idle') setStatus('idle');
-          }}
-          onSubmitEditing={() => void handleContinue()}
-          placeholder="AW-XXXX-XXXX-XXXX"
-          placeholderTextColor="#9AA9A3"
-          style={styles.input}
-          value={code}
-        />
-        {status === 'error' ? <Text style={styles.error}>{message}</Text> : null}
-        {status === 'success' ? (
-          <Text style={styles.success}>Token reconocido. Preparando tu experiencia…</Text>
-        ) : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Continuar"
-          disabled={status === 'loading' || status === 'success'}
-          onPress={() => void handleContinue()}
-          style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
-        >
-          {status === 'loading' ? (
-            <ActivityIndicator color="#FFFFFF" />
-          ) : (
-            <Text style={styles.buttonText}>Continuar</Text>
-          )}
-        </Pressable>
-      </View>
+        <View style={styles.card}>
+          <Text style={styles.label}>Token de vinculación</Text>
+          <TextInput
+            autoCapitalize="characters"
+            autoCorrect={false}
+            editable={status !== 'loading'}
+            onChangeText={value => {
+              setCode(value.toUpperCase());
+              if (status !== 'idle') setStatus('idle');
+            }}
+            onSubmitEditing={() => void handleContinue()}
+            placeholder="AW-XXXX-XXXX-XXXX"
+            placeholderTextColor="#9AA9A3"
+            returnKeyType="done"
+            style={styles.input}
+            value={code}
+          />
+          {status === 'error' ? <Text style={styles.error}>{message}</Text> : null}
+          {status === 'success' ? (
+            <Text style={styles.success}>Token reconocido. Preparando tu experiencia…</Text>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Continuar"
+            disabled={status === 'loading' || status === 'success'}
+            onPress={() => void handleContinue()}
+            style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
+          >
+            {status === 'loading' ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.buttonText}>Continuar</Text>
+            )}
+          </Pressable>
+        </View>
 
-      <Text style={styles.helper}>Tu token es una llave visual de acceso. No compartas este código.</Text>
-    </ScrollView>
+        <Text style={styles.helper}>
+          Tu token es una llave visual de acceso. No compartas este código.
+        </Text>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -122,6 +133,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
   },
+  keyboardAvoidingView: { flex: 1 },
   brandMark: {
     alignItems: 'center',
     backgroundColor: '#DDE9E4',

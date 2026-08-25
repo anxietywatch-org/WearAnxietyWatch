@@ -11,6 +11,7 @@ import type { TokenAccessResult } from './src/access/tokenAccess';
 import { fogNode } from './src/fog/fogNode';
 import type { FogNodeState } from './src/fog/fogNode';
 import { PatientExperience } from './src/patient/PatientExperience';
+import { AppScreen } from './src/ui/AppScreen';
 
 function App() {
   const [experience, setExperience] = useState<TokenAccessResult | null>(null);
@@ -48,7 +49,7 @@ function App() {
   if (restoring) {
     return (
       <View style={styles.loadingScreen}>
-        <StatusBar barStyle="dark-content" />
+        <StatusBar backgroundColor="#F6F8F7" barStyle="dark-content" translucent={false} />
         <ActivityIndicator color="#6F8F83" size="large" />
         <Text style={styles.loadingText}>Preparando tu espacio seguro…</Text>
       </View>
@@ -57,10 +58,12 @@ function App() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar barStyle="dark-content" backgroundColor="#F6F8F7" />
-      {!experience ? <TokenEntryScreen onSuccess={handleTokenSuccess} /> : null}
-      {experience?.role === 'patient' ? <PatientExperience onBack={handleExit} /> : null}
-      {experience?.role === 'caregiver' ? <CaregiverExperience onExit={handleExit} /> : null}
+      <StatusBar backgroundColor="#F6F8F7" barStyle="dark-content" translucent={false} />
+      <AppScreen>
+        {!experience ? <TokenEntryScreen onSuccess={handleTokenSuccess} /> : null}
+        {experience?.role === 'patient' ? <PatientExperience onBack={handleExit} /> : null}
+        {experience?.role === 'caregiver' ? <CaregiverExperience onExit={handleExit} /> : null}
+      </AppScreen>
     </View>
   );
 }
