@@ -21,7 +21,8 @@ import kotlinx.coroutines.launch
  * identificador:
  *  - DataItems en `/fog/v1/telemetry/{batchId}` (telemetría en lote)
  *  - mensajes en `/fog/v1/sos/{eventId}`, `/fog/v1/sos/cancel/{eventId}`
- *  - mensajes en `/fog/v1/events/suspected/{eventId}` y `/fog/v1/capabilities`
+ *  - mensajes en `/fog/v1/events/suspected/{eventId}`, `/fog/v1/events/decision/{eventId}`
+ *    y `/fog/v1/capabilities`
  *
  * Cada sobre se entrega a JavaScript para enriquecerlo y enviarlo al API (nodo fog,
  * protocolo `fog_phone_v1`). El reloj reintenta mientras no reciba el ACK por
@@ -66,23 +67,11 @@ class WearFogListenerService : WearableListenerService() {
         val raw = String(messageEvent.data, Charsets.UTF_8)
         scope.launch {
             if (!isTrustedSource(messageEvent.sourceNodeId)) return@launch
+            val message = messageKindAndId(path)
             when {
-                path.startsWith(SOS_CANCEL_PREFIX) -> {
-                    val eventId = path.destructure(SOS_CANCEL_PREFIX)?.takeIf { it.isUuid() }
-                        ?: return@launch
-                    FogBridge.enqueueInbound(this@WearFogListenerService, SOS_CANCEL_KIND, eventId, raw)
-                    FogSyncScheduler.schedule(this@WearFogListenerService)
-                }
-                path.startsWith(SOS_PREFIX) -> {
-                    val eventId = path.destructure(SOS_PREFIX)?.takeIf { it.isUuid() }
-                        ?: return@launch
-                    FogBridge.enqueueInbound(this@WearFogListenerService, SOS_KIND, eventId, raw)
-                    FogSyncScheduler.schedule(this@WearFogListenerService)
-                }
-                path.startsWith(SUSPECTED_PREFIX) -> {
-                    val eventId = path.destructure(SUSPECTED_PREFIX)?.takeIf { it.isUuid() }
-                        ?: return@launch
-                    FogBridge.enqueueInbound(this@WearFogListenerService, SUSPECTED_KIND, eventId, raw)
+                message != null -> {
+                    val (kind, eventId) = message
+                    FogBridge.enqueueInbound(this@WearFogListenerService, kind, eventId, raw)
                     FogSyncScheduler.schedule(this@WearFogListenerService)
                 }
                 path == CAPABILITIES_ENDPOINT -> {
@@ -126,6 +115,7 @@ class WearFogListenerService : WearableListenerService() {
         const val SOS_PREFIX = "/fog/v1/sos/"
         const val SOS_CANCEL_PREFIX = "/fog/v1/sos/cancel/"
         const val SUSPECTED_PREFIX = "/fog/v1/events/suspected/"
+        const val DECISION_PREFIX = "/fog/v1/events/decision/"
         const val CAPABILITIES_ENDPOINT = "/fog/v1/capabilities"
         const val ACK_TELEMETRY_PREFIX = "/fog/v1/ack/telemetry/"
         const val ACK_SOS_PREFIX = "/fog/v1/ack/sos/"
@@ -138,6 +128,7 @@ class WearFogListenerService : WearableListenerService() {
         const val SOS_KIND = "sos"
         const val SOS_CANCEL_KIND = "sos-cancel"
         const val SUSPECTED_KIND = "suspected"
+        const val DECISION_KIND = "decision"
         const val CAPABILITIES_KIND = "capabilities"
         const val PAYLOAD_KEY = "payload"
 
@@ -146,5 +137,22 @@ class WearFogListenerService : WearableListenerService() {
 
         fun isListenerRunning(context: Context): Boolean =
             FogBridge.isAppHosted(context)
+
+        internal fun messageKindAndId(path: String): Pair<String, String>? {
+            val candidates = listOf(
+                SOS_CANCEL_PREFIX to SOS_CANCEL_KIND,
+                SOS_PREFIX to SOS_KIND,
+                SUSPECTED_PREFIX to SUSPECTED_KIND,
+                DECISION_PREFIX to DECISION_KIND,
+            )
+            for ((prefix, kind) in candidates) {
+                if (!path.startsWith(prefix)) continue
+                val id = path.substring(prefix.length).removePrefix("/")
+                    .takeIf { it.isNotEmpty() && UUID_PATTERN.matches(it) }
+                    ?: continue
+                return kind to id
+            }
+            return null
+        }
     }
 }
