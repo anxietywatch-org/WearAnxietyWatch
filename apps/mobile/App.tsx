@@ -12,6 +12,7 @@ import {
 import { acceptByCode, login, logout } from './src/fog/auth';
 import { BASE_URL, fogNode } from './src/fog/fogNode';
 import type { FogNodeState } from './src/fog/fogNode';
+import { PatientExperience } from './src/patient/PatientExperience';
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
@@ -22,6 +23,7 @@ function App() {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  const [patientExperienceVisible, setPatientExperienceVisible] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -69,6 +71,7 @@ function App() {
       // El cierre local sigue siendo efectivo aunque el API esté sin conexión.
     } finally {
       await fogNode.clearAuthentication();
+      setPatientExperienceVisible(false);
       setSubmitting(false);
     }
   }
@@ -169,6 +172,19 @@ function App() {
           </View>
         ) : (
           <>
+            {patientExperienceVisible ? (
+              <PatientExperience onBack={() => setPatientExperienceVisible(false)} />
+            ) : null}
+            {!patientExperienceVisible ? (
+              <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Abrir experiencia paciente"
+              onPress={() => setPatientExperienceVisible(true)}
+              style={styles.patientButton}
+            >
+              <Text style={styles.patientButtonText}>Abrir experiencia paciente</Text>
+            </Pressable>
             <View style={styles.card}>
               <Text style={styles.cardLabel}>Estado</Text>
               <Text style={styles.cardValue}>{statusLabel}</Text>
@@ -228,6 +244,8 @@ function App() {
             >
               <Text style={styles.secondaryButtonText}>Cerrar sesión</Text>
             </Pressable>
+              </>
+            ) : null}
           </>
         )}
 
@@ -316,6 +334,16 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   secondaryButtonText: { color: '#C7D8D2', fontSize: 15, fontWeight: '600' },
+  patientButton: {
+    alignItems: 'center',
+    backgroundColor: '#17362E',
+    borderColor: '#50746A',
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 14,
+    padding: 12,
+  },
+  patientButtonText: { color: '#9FE0C8', fontSize: 15, fontWeight: '700' },
   card: {
     backgroundColor: '#14221F',
     borderColor: '#24423A',
