@@ -6,11 +6,25 @@ import com.anxietywatch.wear.domain.MonitoringState
 import com.anxietywatch.wear.domain.PendingEvent
 import com.anxietywatch.wear.domain.UserResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WatchDataListenerServiceTest {
+
+    @Test
+    fun `pairing identity envelope preserves nonce and installation id`() {
+        val response = BackendEndpointContract.pairingIdentityEnvelope(
+            "123e4567-e89b-12d3-a456-426614174000",
+            "123e4567-e89b-12d3-a456-426614174001",
+        )
+
+        assertEquals(1, response.getInt("schemaVersion"))
+        assertEquals("123e4567-e89b-12d3-a456-426614174000", response.getString("pairingNonce"))
+        assertEquals("123e4567-e89b-12d3-a456-426614174001", response.getString("wearableDeviceId"))
+        assertTrue(response.has("wearableDeviceId"))
+    }
 
     @Test
     fun `acker telemetry path carries batch id`() {

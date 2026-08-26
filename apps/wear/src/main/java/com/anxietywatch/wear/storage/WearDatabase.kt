@@ -681,6 +681,18 @@ db.execSQL("DROP TABLE events")
         )
     }
 
+    @Synchronized
+    fun getOrCreateWearableInstallationId(): String {
+        val existing = setting(WEARABLE_INSTALLATION_ID_KEY)
+            ?.trim()
+            ?.takeIf(::isValidInstallationId)
+        if (existing != null) return existing
+
+        val generated = UUID.randomUUID().toString()
+        saveSetting(WEARABLE_INSTALLATION_ID_KEY, generated)
+        return generated
+    }
+
     private fun trimTelemetry() {
         writableDatabase.delete(
             "telemetry",
@@ -701,8 +713,9 @@ db.execSQL("DROP TABLE events")
         )
     }
 
-companion object {
+    companion object {
         private const val DATABASE_NAME = "anxietywatch-wear.db"
+        private const val WEARABLE_INSTALLATION_ID_KEY = "wearable_installation_id"
         const val EVENT_KIND_SOS = "sos"
         const val EVENT_KIND_SOS_CANCEL = "sos-cancel"
         const val EVENT_KIND_SUSPECTED = "suspected"
@@ -711,6 +724,9 @@ companion object {
         private const val BASELINE_NAME = "heart-rate-v1"
         private const val MAX_ROWS = 10_000
         private const val SEVEN_DAYS_MILLIS = 7L * 24 * 60 * 60 * 1000
+
+        fun isValidInstallationId(value: String): Boolean =
+            runCatching { UUID.fromString(value) }.getOrNull()?.let { it != UUID(0L, 0L) } == true
     }
 }
 

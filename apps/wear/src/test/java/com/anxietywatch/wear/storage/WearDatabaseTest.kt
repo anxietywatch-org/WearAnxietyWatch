@@ -50,6 +50,18 @@ class WearDatabaseTest {
     }
 
     @Test
+    fun `wearable installation id is stable and valid`() {
+        val first = db.getOrCreateWearableInstallationId()
+        val second = db.getOrCreateWearableInstallationId()
+        val restored = WearDatabase(ApplicationProvider.getApplicationContext<Context>())
+
+        assertEquals(first, second)
+        assertEquals(first, restored.getOrCreateWearableInstallationId())
+        assertTrue(java.util.UUID.fromString(first) != java.util.UUID(0L, 0L))
+        restored.close()
+    }
+
+    @Test
     fun `pendingCount matches pending telemetry`() {
         db.insertReading(heartRate())
         db.insertReading(motion())

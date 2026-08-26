@@ -79,6 +79,8 @@ class WearRuntime(context: Context) {
         }
     }
 
+    fun wearableInstallationId(): String = database.getOrCreateWearableInstallationId()
+
     fun startForegroundMonitoring() {
         if (!PermissionPolicy.hasForegroundHeartRate(appContext)) {
             mutableState.value = mutableState.value.copy(

@@ -26,6 +26,8 @@ object BackendEndpointContract {
     const val CAPABILITIES_ENDPOINT = "/fog/v1/capabilities"
     const val CONFIG_RULES_ENDPOINT = "/fog/v1/config/rules"
     const val EVENTS_DECISION_ENDPOINT = "/fog/v1/events/decision"
+    const val PAIRING_REQUEST_ENDPOINT = "/fog/v1/pairing/request"
+    const val PAIRING_IDENTITY_ENDPOINT = "/fog/v1/pairing/identity"
 
     const val ACK_TELEMETRY_PREFIX = "/fog/v1/ack/telemetry/"
     const val ACK_SOS_PREFIX = "/fog/v1/ack/sos/"
@@ -37,12 +39,18 @@ object BackendEndpointContract {
     private const val SOS_SCHEMA = "wear-sos-trigger-v1"
     private const val SUSPECTED_SCHEMA = "wear-suspected-event-v1"
     private const val DECISION_SCHEMA = "wear-event-decision-v1"
+    const val PAIRING_SCHEMA_VERSION = 1
 
     fun telemetryPath(batchId: String): String = "$TELEMETRY_ENDPOINT/$batchId"
     fun sosPath(eventId: String): String = "$SOS_ENDPOINT/$eventId"
     fun sosCancelPath(eventId: String): String = "$SOS_CANCEL_ENDPOINT/$eventId"
     fun suspectedPath(eventId: String): String = "$SUSPECTED_EVENT_ENDPOINT/$eventId"
     fun decisionPath(eventId: String): String = "$EVENTS_DECISION_ENDPOINT/$eventId"
+
+    fun pairingIdentityEnvelope(pairingNonce: String, wearableDeviceId: String): JSONObject = JSONObject()
+        .put("schemaVersion", PAIRING_SCHEMA_VERSION)
+        .put("pairingNonce", pairingNonce)
+        .put("wearableDeviceId", wearableDeviceId)
 
     fun telemetryEnvelope(batchId: String, rows: List<StoredTelemetry>): JSONObject {
         require(rows.isNotEmpty()) { "El lote de telemetría no puede estar vacío." }
