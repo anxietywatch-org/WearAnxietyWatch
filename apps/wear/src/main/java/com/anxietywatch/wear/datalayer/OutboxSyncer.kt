@@ -2,6 +2,7 @@ package com.anxietywatch.wear.datalayer
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.anxietywatch.wear.domain.PendingEvent
 import com.anxietywatch.wear.storage.StoredBatch
 import com.anxietywatch.wear.storage.SyncState
@@ -108,8 +109,9 @@ suspend fun dispatchEventNow(event: PendingEvent) {
         }
     }
 
-private suspend fun runSyncCycle(nodeId: String? = null) {
+    private suspend fun runSyncCycle(nodeId: String? = null) {
         val node = nodeId ?: connectedNode()?.id ?: return
+        Log.d(TAG, "sync nodeId=$node")
         announceIfNeeded(node)
         // 1. Explicit SOS/SOS_CANCEL always eligible (emergency operations)
         sendPendingSosOperations(node)
@@ -230,8 +232,12 @@ private suspend fun runSyncCycle(nodeId: String? = null) {
 
     private suspend fun connectedNode(): Node? {
         return try {
-            Wearable.getNodeClient(context).connectedNodes.awaitResult().firstOrNull()
-        } catch (_: Exception) {
+            val nodes = Wearable.getNodeClient(context).connectedNodes.awaitResult()
+            val selected = nodes.firstOrNull()
+            Log.d(TAG, "connectedNodes=${nodes.size} selectedNodeId=${selected?.id}")
+            selected
+        } catch (error: Exception) {
+            Log.d(TAG, "connectedNodes error=${error::class.java.simpleName}")
             null
         }
     }
@@ -327,13 +333,25 @@ private suspend fun runSyncCycle(nodeId: String? = null) {
     }
 
     private suspend fun sendMessage(node: String, route: String, payload: ByteArray) {
-        transportOverride?.sendMessage(node, route, payload)
-            ?: messageClient.sendMessage(node, route, payload).awaitResult()
+        try {
+            transportOverride?.sendMessage(node, route, payload)
+                ?: messageClient.sendMessage(node, route, payload).awaitResult()
+            Log.d(TAG, "nodeId=$node path=$route transport=MESSAGE success")
+        } catch (error: Exception) {
+            Log.d(TAG, "nodeId=$node path=$route transport=MESSAGE error=${error::class.java.simpleName}")
+            throw error
+        }
     }
 
     private suspend fun sendData(node: String, route: String, payload: ByteArray) {
-        transportOverride?.sendData(node, route, payload)
-            ?: dataClient.putDataItem(urgentItem(route, payload)).awaitResult()
+        try {
+            transportOverride?.sendData(node, route, payload)
+                ?: dataClient.putDataItem(urgentItem(route, payload)).awaitResult()
+            Log.d(TAG, "nodeId=$node path=$route transport=DATA success")
+        } catch (error: Exception) {
+            Log.d(TAG, "nodeId=$node path=$route transport=DATA error=${error::class.java.simpleName}")
+            throw error
+        }
     }
 
     private fun urgentItem(route: String, payload: ByteArray) =
@@ -349,6 +367,7 @@ private suspend fun runSyncCycle(nodeId: String? = null) {
     }
 
     companion object {
+        private const val TAG = "OutboxSyncer"
         private const val MAX_TELEMETRY_PER_BATCH = 50
         private const val MAX_BATCH_BYTES = 95_000
         private const val BASE_BACKOFF_MILLIS = 30_000L

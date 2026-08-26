@@ -1,6 +1,7 @@
 package com.anxietywatch.mobile.fog
 
 import android.content.Context
+import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
@@ -41,55 +42,57 @@ class WearFogListenerService : WearableListenerService() {
 
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         for (event in dataEvents) {
-            if (event.type != DataEvent.TYPE_CHANGED) continue
+            if (event.type != DataEvent.TYPE_CHANGED) {
+                Log.d(TAG, "DATA REJECTED reason=unsupported_event_type")
+                continue
+            }
             val item: DataItem = event.dataItem
-            val path = item.uri.path ?: continue
-            val batchId = path.destructure(BATCH_PREFIX)?.takeIf { it.isUuid() } ?: continue
+            val sourceNodeId = item.uri.host
+            val path = item.uri.path
+            Log.d(TAG, "DATA sourceNodeId=$sourceNodeId uriHost=$sourceNodeId path=$path")
+            if (path == null) {
+                Log.d(TAG, "DATA REJECTED reason=missing_path")
+                continue
+            }
+            val route = dataRoute(path)
+            if (route == null) {
+                Log.d(TAG, "DATA REJECTED reason=unknown_path path=$path")
+                continue
+            }
             val payloadBytes = DataMapItem.fromDataItem(item).dataMap.getByteArray(PAYLOAD_KEY)
                 ?: (item.data.takeIf { it != null && it.isNotEmpty() })
-                ?: continue
+            if (payloadBytes == null) {
+                Log.d(TAG, "DATA REJECTED reason=missing_payload path=$path")
+                continue
+            }
             scope.launch {
-                if (!isTrustedSource(item.uri.host)) return@launch
+                if (!isTrustedSource(sourceNodeId, "DATA", path)) return@launch
                 FogBridge.enqueueInbound(
                     this@WearFogListenerService,
-                    TELEMETRY_KIND,
-                    batchId,
+                    route.kind,
+                    route.entityId,
                     String(payloadBytes, Charsets.UTF_8),
                 )
                 FogSyncScheduler.schedule(this@WearFogListenerService)
+                FogBridge.logSchedulerRequested(route.kind, route.entityId)
             }
         }
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
-        val path = messageEvent.path ?: return
+        val path = messageEvent.path
         val raw = String(messageEvent.data, Charsets.UTF_8)
+        Log.d(TAG, "MESSAGE sourceNodeId=${messageEvent.sourceNodeId} path=$path")
         scope.launch {
-            if (!isTrustedSource(messageEvent.sourceNodeId)) return@launch
-            when {
-                path.startsWith(SOS_CANCEL_PREFIX) -> {
-                    val eventId = path.destructure(SOS_CANCEL_PREFIX)?.takeIf { it.isUuid() }
-                        ?: return@launch
-                    FogBridge.enqueueInbound(this@WearFogListenerService, SOS_CANCEL_KIND, eventId, raw)
-                    FogSyncScheduler.schedule(this@WearFogListenerService)
-                }
-                path.startsWith(SOS_PREFIX) -> {
-                    val eventId = path.destructure(SOS_PREFIX)?.takeIf { it.isUuid() }
-                        ?: return@launch
-                    FogBridge.enqueueInbound(this@WearFogListenerService, SOS_KIND, eventId, raw)
-                    FogSyncScheduler.schedule(this@WearFogListenerService)
-                }
-                path.startsWith(SUSPECTED_PREFIX) -> {
-                    val eventId = path.destructure(SUSPECTED_PREFIX)?.takeIf { it.isUuid() }
-                        ?: return@launch
-                    FogBridge.enqueueInbound(this@WearFogListenerService, SUSPECTED_KIND, eventId, raw)
-                    FogSyncScheduler.schedule(this@WearFogListenerService)
-                }
-                path == CAPABILITIES_ENDPOINT -> {
-                    FogBridge.enqueueInbound(this@WearFogListenerService, CAPABILITIES_KIND, CapabilitiesKey, raw)
-                    FogSyncScheduler.schedule(this@WearFogListenerService)
-                }
+            val route = messageRoute(path)
+            if (route == null) {
+                Log.d(TAG, "MESSAGE REJECTED reason=unknown_path path=$path")
+                return@launch
             }
+            if (!isTrustedSource(messageEvent.sourceNodeId, "MESSAGE", path)) return@launch
+            FogBridge.enqueueInbound(this@WearFogListenerService, route.kind, route.entityId, raw)
+            FogSyncScheduler.schedule(this@WearFogListenerService)
+            FogBridge.logSchedulerRequested(route.kind, route.entityId)
         }
     }
 
@@ -98,34 +101,42 @@ class WearFogListenerService : WearableListenerService() {
      * [Dispatchers.IO] (Tasks.await bloquea y los callbacks del listener corren
      * en el hilo principal).
      */
-    private suspend fun isTrustedSource(sourceNodeId: String?): Boolean {
-        if (sourceNodeId.isNullOrBlank()) return false
+    private suspend fun isTrustedSource(sourceNodeId: String?, transport: String, path: String): Boolean {
+        if (!isValidSourceNodeId(sourceNodeId)) {
+            Log.d(TAG, "$transport REJECTED sourceNodeId=$sourceNodeId path=$path reason=invalid_source_node")
+            return false
+        }
         return runCatching {
-            Tasks.await(Wearable.getNodeClient(this).connectedNodes)
-                .any { it.id == sourceNodeId }
-        }.getOrDefault(false)
+            val connectedNodes = Tasks.await(Wearable.getNodeClient(this).connectedNodes)
+            val accepted = connectedNodes.any { it.id == sourceNodeId }
+            Log.d(
+                TAG,
+                "$transport ${if (accepted) "ACCEPTED" else "REJECTED"} sourceNodeId=$sourceNodeId " +
+                    "path=$path connectedNodes=${connectedNodes.size}" +
+                    if (accepted) "" else " reason=source_not_connected",
+            )
+            accepted
+        }.getOrElse {
+            Log.d(TAG, "$transport REJECTED sourceNodeId=$sourceNodeId path=$path reason=nodes_unavailable")
+            false
+        }
     }
 
     /**
      * Extrae el identificador que sigue al prefijo, o null si la ruta no
-     * matchea el prefijo o el identificador queda vacío. Así, DataItems de
-     * otras rutas (p. ej. el anuncio de capabilities del reloj en
-     * `/fog/v1/capabilities`) no se encolan como telemetría.
+     * matchea el prefijo o el identificador queda vacío. Capabilities se trata
+     * como una ruta explícita y no se encola como telemetría.
      */
-    private fun String.destructure(prefix: String): String? {
-        if (!startsWith(prefix)) return null
-        val id = substring(prefix.length).removePrefix("/")
-        return id.takeIf { it.isNotEmpty() }
-    }
-
-    private fun String.isUuid(): Boolean = UUID_PATTERN.matches(this)
-
     companion object {
+        data class InboundRoute(val kind: String, val entityId: String)
+
+        const val TAG = "WearFogListener"
         const val FOG_PHONE_PROTOCOL = "fog_phone_v1"
         const val BATCH_PREFIX = "/fog/v1/telemetry/"
         const val SOS_PREFIX = "/fog/v1/sos/"
         const val SOS_CANCEL_PREFIX = "/fog/v1/sos/cancel/"
         const val SUSPECTED_PREFIX = "/fog/v1/events/suspected/"
+        const val DECISION_PREFIX = "/fog/v1/events/decision/"
         const val CAPABILITIES_ENDPOINT = "/fog/v1/capabilities"
         const val ACK_TELEMETRY_PREFIX = "/fog/v1/ack/telemetry/"
         const val ACK_SOS_PREFIX = "/fog/v1/ack/sos/"
@@ -138,11 +149,47 @@ class WearFogListenerService : WearableListenerService() {
         const val SOS_KIND = "sos"
         const val SOS_CANCEL_KIND = "sos-cancel"
         const val SUSPECTED_KIND = "suspected"
+        const val DECISION_KIND = "decision"
         const val CAPABILITIES_KIND = "capabilities"
         const val PAYLOAD_KEY = "payload"
 
         private val UUID_PATTERN =
             Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+        internal fun isValidSourceNodeId(sourceNodeId: String?): Boolean = !sourceNodeId.isNullOrBlank()
+
+        private fun String.destructure(prefix: String): String? {
+            if (!startsWith(prefix)) return null
+            val id = substring(prefix.length).removePrefix("/")
+            return id.takeIf { it.isNotEmpty() }
+        }
+
+        private fun String.isUuid(): Boolean = UUID_PATTERN.matches(this)
+
+        internal fun dataRoute(path: String): InboundRoute? = when {
+            path == CAPABILITIES_ENDPOINT -> InboundRoute(CAPABILITIES_KIND, CapabilitiesKey)
+            path.startsWith(BATCH_PREFIX) -> path.destructure(BATCH_PREFIX)
+                ?.takeIf { it.isUuid() }
+                ?.let { InboundRoute(TELEMETRY_KIND, it) }
+            else -> null
+        }
+
+        internal fun messageRoute(path: String): InboundRoute? = when {
+            path == CAPABILITIES_ENDPOINT -> InboundRoute(CAPABILITIES_KIND, CapabilitiesKey)
+            path.startsWith(SOS_CANCEL_PREFIX) -> path.destructure(SOS_CANCEL_PREFIX)
+                ?.takeIf { it.isUuid() }
+                ?.let { InboundRoute(SOS_CANCEL_KIND, it) }
+            path.startsWith(SOS_PREFIX) -> path.destructure(SOS_PREFIX)
+                ?.takeIf { it.isUuid() }
+                ?.let { InboundRoute(SOS_KIND, it) }
+            path.startsWith(SUSPECTED_PREFIX) -> path.destructure(SUSPECTED_PREFIX)
+                ?.takeIf { it.isUuid() }
+                ?.let { InboundRoute(SUSPECTED_KIND, it) }
+            path.startsWith(DECISION_PREFIX) -> path.destructure(DECISION_PREFIX)
+                ?.takeIf { it.isUuid() }
+                ?.let { InboundRoute(DECISION_KIND, it) }
+            else -> null
+        }
 
         fun isListenerRunning(context: Context): Boolean =
             FogBridge.isAppHosted(context)
