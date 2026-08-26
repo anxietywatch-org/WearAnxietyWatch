@@ -1,19 +1,10 @@
 import { NativeModules } from 'react-native';
 import type { AuthResult } from '../fog/types';
+import type { PatientProfileSource } from './patientProfileSource';
 
-export interface PatientProfileData {
-  fullName?: string;
-  email?: string;
-  planId?: string;
-  avatarUrl?: string | null;
-  emailVerified?: boolean;
-}
+export type { PatientProfileData, PatientProfileSource } from './patientProfileSource';
 
-export interface PatientProfileStore {
-  load: () => Promise<PatientProfileData | null>;
-}
-
-export const persistedPatientProfileStore: PatientProfileStore = {
+export const persistedPatientProfileSource: PatientProfileSource = {
   async load() {
     let raw = '';
     try {

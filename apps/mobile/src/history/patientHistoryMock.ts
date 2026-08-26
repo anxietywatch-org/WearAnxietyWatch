@@ -1,17 +1,8 @@
-export interface PatientHistoryRecord {
-  id: string;
-  dateLabel: string;
-  timeLabel: string;
-  intensityLabel: string;
-  triggerLabel: string;
-  durationLabel: string;
-}
+import type { PatientHistoryRecord, PatientHistorySource } from './patientHistorySource';
+
+export type { PatientHistoryRecord, PatientHistorySource } from './patientHistorySource';
 
 export type PatientHistoryMockMode = 'content' | 'empty' | 'error';
-
-export interface PatientHistorySource {
-  load: () => Promise<PatientHistoryRecord[]>;
-}
 
 export const patientHistoryRecordsMock: PatientHistoryRecord[] = [
   {
