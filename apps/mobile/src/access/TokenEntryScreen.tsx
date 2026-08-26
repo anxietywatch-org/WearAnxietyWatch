@@ -1,65 +1,35 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import {
-  isTokenShapeValid,
-  normalizeToken,
-  tokenAccessMockSource,
-  type TokenAccessResult,
-  type TokenAccessSource,
-} from './tokenAccess';
+import { AppCard, PrimaryButton } from '../ui/components';
+import { colors, radius, spacing } from '../ui/tokens';
+import type { TokenAccessResult, TokenAccessSource } from './tokenAccessSource';
+import { useTokenAccess } from './useTokenAccess';
 
 interface TokenEntryScreenProps {
   onSuccess: (result: TokenAccessResult) => void;
   source?: TokenAccessSource;
 }
 
-type EntryStatus = 'idle' | 'loading' | 'error' | 'success';
-
-export function TokenEntryScreen({ onSuccess, source = tokenAccessMockSource }: TokenEntryScreenProps) {
+export function TokenEntryScreen({ onSuccess, source }: TokenEntryScreenProps) {
   const [code, setCode] = useState('');
-  const [status, setStatus] = useState<EntryStatus>('idle');
-  const [message, setMessage] = useState('');
-  const [result, setResult] = useState<TokenAccessResult | null>(null);
+  const { isTokenShapeValid, reset, state, validate } = useTokenAccess(source);
 
   useEffect(() => {
-    if (status !== 'success' || !result) return undefined;
-    const timer = setTimeout(() => onSuccess(result), 350);
+    if (state.status !== 'success') return undefined;
+    const timer = setTimeout(() => onSuccess(state.result), 350);
     return () => clearTimeout(timer);
-  }, [onSuccess, result, status]);
+  }, [onSuccess, state]);
 
   async function handleContinue() {
-    const normalized = normalizeToken(code);
-    if (!normalized) {
-      setStatus('error');
-      setMessage('Escribe tu token de vinculación para continuar.');
-      return;
-    }
-    if (!isTokenShapeValid(normalized)) {
-      setStatus('error');
-      setMessage('Usa el formato AW-XXXX-XXXX-XXXX.');
-      return;
-    }
-
-    setStatus('loading');
-    setMessage('');
-    try {
-      const access = await source.validateToken(normalized);
-      setResult(access);
-      setStatus('success');
-    } catch (reason) {
-      setStatus('error');
-      setMessage(reason instanceof Error ? reason.message : 'No pudimos validar el token.');
-    }
+    await validate(code);
   }
 
   return (
@@ -82,45 +52,40 @@ export function TokenEntryScreen({ onSuccess, source = tokenAccessMockSource }: 
           Introduce el token que te compartieron para abrir la experiencia de paciente o cuidador.
         </Text>
 
-        <View style={styles.card}>
+        <AppCard style={styles.card}>
           <Text style={styles.label}>Token de vinculación</Text>
           <TextInput
             autoCapitalize="characters"
             autoCorrect={false}
-            editable={status !== 'loading'}
-            onChangeText={value => {
-              setCode(value.toUpperCase());
-              if (status !== 'idle') setStatus('idle');
-            }}
+              editable={state.status !== 'loading' && state.status !== 'success'}
+              onChangeText={value => {
+                setCode(value.trim().toUpperCase());
+                if (state.status !== 'idle') reset();
+              }}
             onSubmitEditing={() => void handleContinue()}
             placeholder="AW-XXXX-XXXX-XXXX"
-            placeholderTextColor="#9AA9A3"
+            placeholderTextColor={colors.muted}
             returnKeyType="done"
             style={styles.input}
             value={code}
           />
-          {status === 'error' ? <Text style={styles.error}>{message}</Text> : null}
-          {status === 'success' ? (
+            {state.status === 'invalid' ? <Text style={styles.error}>{state.message}</Text> : null}
+          {state.status === 'success' ? (
             <Text style={styles.success}>Token reconocido. Preparando tu experiencia…</Text>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
+          <PrimaryButton
             accessibilityLabel="Continuar"
-            disabled={status === 'loading' || status === 'success'}
+              disabled={!isTokenShapeValid(code) || state.status === 'success'}
+             loading={state.status === 'loading'}
             onPress={() => void handleContinue()}
-            style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
+            style={styles.button}
           >
-            {status === 'loading' ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.buttonText}>Continuar</Text>
-            )}
-          </Pressable>
-        </View>
+            Continuar
+          </PrimaryButton>
+        </AppCard>
 
-        <Text style={styles.helper}>
-          Tu token es una llave visual de acceso. No compartas este código.
-        </Text>
+        <Text style={styles.formatHelp}>Formato: AW-XXXX-XXXX-XXXX</Text>
+        <Text style={styles.helper}>Tu token es una llave visual de acceso. No compartas este código.</Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -128,65 +93,59 @@ export function TokenEntryScreen({ onSuccess, source = tokenAccessMockSource }: 
 
 const styles = StyleSheet.create({
   content: {
-    backgroundColor: '#F6F8F7',
+    backgroundColor: colors.background,
     flexGrow: 1,
     justifyContent: 'center',
-    padding: 24,
+    padding: spacing['2xl'],
   },
   keyboardAvoidingView: { flex: 1 },
   brandMark: {
     alignItems: 'center',
-    backgroundColor: '#DDE9E4',
-    borderRadius: 18,
+    backgroundColor: colors.primarySoft,
+    borderRadius: radius.xl,
     height: 56,
     justifyContent: 'center',
     width: 56,
   },
-  brandMarkText: { color: '#6F8F83', fontSize: 28, fontWeight: '800' },
-  brand: { color: '#29443B', fontSize: 20, fontWeight: '700', marginTop: 14 },
+  brandMarkText: { color: colors.primary, fontSize: 28, fontWeight: '800' },
+  brand: { color: colors.primaryDark, fontSize: 20, fontWeight: '700', marginTop: spacing.md },
   eyebrow: {
-    color: '#6F8F83',
+    color: colors.primary,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1.5,
-    marginTop: 42,
+    marginTop: spacing['3xl'],
   },
-  title: { color: '#1F332D', fontSize: 34, fontWeight: '700', lineHeight: 41, marginTop: 10 },
-  description: { color: '#667A72', fontSize: 16, lineHeight: 24, marginTop: 14 },
+  title: { color: colors.textPrimary, fontSize: 34, fontWeight: '700', lineHeight: 41, marginTop: spacing.sm },
+  description: { color: colors.textSecondary, fontSize: 16, lineHeight: 24, marginTop: spacing.md },
   card: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E0E9E5',
-    borderRadius: 22,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius['2xl'],
     borderWidth: 1,
-    marginTop: 28,
-    padding: 20,
-    shadowColor: '#29443B',
+    marginTop: spacing['2xl'],
+    padding: spacing.xl,
+    shadowColor: colors.primaryDark,
     shadowOpacity: 0.06,
     shadowRadius: 18,
   },
-  label: { color: '#38564B', fontSize: 13, fontWeight: '700' },
+  label: { color: colors.primaryDark, fontSize: 13, fontWeight: '700' },
   input: {
-    borderColor: '#C9D9D2',
-    borderRadius: 14,
+    borderColor: colors.inputBorder,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    color: '#1F332D',
+    color: colors.textPrimary,
     fontSize: 16,
     letterSpacing: 1,
-    marginTop: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
   },
-  error: { color: '#B04E4E', fontSize: 13, lineHeight: 19, marginTop: 10 },
-  success: { color: '#4A7A67', fontSize: 13, lineHeight: 19, marginTop: 10 },
+  error: { color: colors.danger, fontSize: 13, lineHeight: 19, marginTop: spacing.sm },
+  success: { color: colors.success, fontSize: 13, lineHeight: 19, marginTop: spacing.sm },
+  formatHelp: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, marginTop: spacing.lg },
   button: {
-    alignItems: 'center',
-    backgroundColor: '#6F8F83',
-    borderRadius: 14,
-    marginTop: 18,
-    minHeight: 52,
-    justifyContent: 'center',
+    marginTop: spacing.lg,
   },
-  buttonPressed: { opacity: 0.78 },
-  buttonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-  helper: { color: '#84958E', fontSize: 12, lineHeight: 18, marginTop: 18 },
+  helper: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: spacing.lg },
 });

@@ -1,4 +1,4 @@
-import type { TokenAccessResult } from './tokenAccess';
+import type { TokenAccessResult } from './tokenAccessSource';
 
 import { NativeModules } from 'react-native';
 

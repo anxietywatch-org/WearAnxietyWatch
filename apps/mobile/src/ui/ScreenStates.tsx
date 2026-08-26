@@ -1,13 +1,14 @@
 import React from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   StyleSheet,
   type StyleProp,
   Text,
   View,
   type ViewStyle,
 } from 'react-native';
+import { PrimaryButton } from './components';
+import { colors, radius, spacing } from './tokens';
 
 export type LoadState<T> =
   | { status: 'loading' }
@@ -37,7 +38,7 @@ interface LoadingStateProps {
 export function LoadingState({ text = 'Cargando...', style }: LoadingStateProps) {
   return (
     <StateContainer style={style} testID="loading-state">
-      <ActivityIndicator color="#9FE0C8" size="large" />
+      <ActivityIndicator color={colors.primary} size="large" />
       <Text style={styles.message}>{text}</Text>
     </StateContainer>
   );
@@ -63,17 +64,9 @@ export function ErrorState({
       </Text>
       <Text style={styles.message}>{message}</Text>
       {onRetry ? (
-        <Pressable
-          accessibilityLabel={retryLabel}
-          accessibilityRole="button"
-          onPress={onRetry}
-          style={({ pressed }) => [
-            styles.retryButton,
-            pressed && styles.retryButtonPressed,
-          ]}
-        >
-          <Text style={styles.retryButtonText}>{retryLabel}</Text>
-        </Pressable>
+        <PrimaryButton accessibilityLabel={retryLabel} onPress={onRetry} style={styles.retryButton}>
+          {retryLabel}
+        </PrimaryButton>
       ) : null}
     </StateContainer>
   );
@@ -97,45 +90,33 @@ export function EmptyState({ title, message, style }: EmptyStateProps) {
 const styles = StyleSheet.create({
   container: {
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E0E9E5',
-    borderRadius: 18,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.xl,
     borderWidth: 1,
-    paddingHorizontal: 18,
-    paddingVertical: 24,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xl,
   },
   message: {
-    color: '#667A72',
+    color: colors.textSecondary,
     fontSize: 14,
     lineHeight: 20,
-    marginTop: 10,
+    marginTop: spacing.sm,
     textAlign: 'center',
   },
   errorTitle: {
-    color: '#B04E4E',
+    color: colors.danger,
     fontSize: 17,
     fontWeight: '700',
     textAlign: 'center',
   },
   emptyTitle: {
-    color: '#29443B',
+    color: colors.primaryDark,
     fontSize: 17,
     fontWeight: '700',
     textAlign: 'center',
   },
   retryButton: {
-    backgroundColor: '#6F8F83',
-    borderRadius: 14,
-    marginTop: 16,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-  },
-  retryButtonPressed: {
-    opacity: 0.7,
-  },
-  retryButtonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
+    marginTop: spacing.lg,
   },
 });

@@ -38,7 +38,7 @@ describe('App routing by token role', () => {
     expect(textValues(renderer!)).toContain('Tu bienestar');
   });
 
-  test('opens caregiver placeholder for a caregiver token session', async () => {
+  test('opens caregiver experience for a caregiver token session', async () => {
     mockLoadTokenSession.mockResolvedValue({ code: 'AW-CARE-GIVE-0001', role: 'caregiver' });
     let renderer: ReactTestRenderer.ReactTestRenderer | null = null;
 
@@ -47,6 +47,7 @@ describe('App routing by token role', () => {
       await Promise.resolve();
     });
 
-    expect(textValues(renderer!)).toContain('Estamos preparando tu espacio.');
+    expect(textValues(renderer!)).toContain('Tu red de cuidado');
+    expect(textValues(renderer!)).not.toContain('Tu bienestar');
   });
 });

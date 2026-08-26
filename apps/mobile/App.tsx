@@ -7,7 +7,7 @@ import {
   loadTokenSession,
   saveTokenSession,
 } from './src/access/tokenSession';
-import type { TokenAccessResult } from './src/access/tokenAccess';
+import type { TokenAccessResult } from './src/access/tokenAccessSource';
 import { fogNode } from './src/fog/fogNode';
 import type { FogNodeState } from './src/fog/fogNode';
 import { PatientExperience } from './src/patient/PatientExperience';

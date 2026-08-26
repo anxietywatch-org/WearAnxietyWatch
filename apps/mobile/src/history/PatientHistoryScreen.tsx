@@ -1,16 +1,17 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { AppCard, LoadingSkeleton, SectionHeader, StatusBadge } from '../ui/components';
 import { EmptyState, ErrorState } from '../ui/ScreenStates';
-import type {
-  PatientHistoryRecord,
-  PatientHistorySource,
-} from './patientHistoryMock';
+import { colors, radius, spacing } from '../ui/tokens';
+import { PatientEventDetailScreen } from './PatientEventDetailScreen';
+import type { PatientHistoryRecord, PatientHistorySource } from './patientHistorySource';
 import { usePatientHistory } from './usePatientHistory';
 
 interface PatientHistoryScreenProps {
@@ -19,6 +20,16 @@ interface PatientHistoryScreenProps {
 
 export function PatientHistoryScreen({ source }: PatientHistoryScreenProps) {
   const { state, refresh, retry } = usePatientHistory(source);
+  const [selectedRecord, setSelectedRecord] = useState<PatientHistoryRecord | null>(null);
+
+  if (selectedRecord) {
+    return (
+      <PatientEventDetailScreen
+        onBack={() => setSelectedRecord(null)}
+        record={selectedRecord}
+      />
+    );
+  }
 
   if (state.status === 'loading') {
     return (
@@ -57,42 +68,42 @@ export function PatientHistoryScreen({ source }: PatientHistoryScreenProps) {
         <RefreshControl
           onRefresh={refresh}
           refreshing={state.refreshing === true}
-          tintColor="#9FE0C8"
+          tintColor={colors.primary}
         />
       }
       style={styles.scrollScreen}
     >
       <ScreenHeader />
       {state.data.map(record => (
-        <HistoryRecordCard key={record.id} record={record} />
+        <HistoryRecordCard key={record.id} onPress={() => setSelectedRecord(record)} record={record} />
       ))}
     </ScrollView>
   );
 }
 
 function ScreenHeader() {
-  return (
-    <View style={styles.header}>
-      <Text style={styles.eyebrow}>PACIENTE</Text>
-      <Text style={styles.title}>Historial</Text>
-      <Text style={styles.subtitle}>
-        Revisa tus registros recientes y reconoce patrones con calma.
-      </Text>
-    </View>
-  );
+  return <SectionHeader description="Revisa tus registros recientes y reconoce patrones con calma." eyebrow="PACIENTE" title="Historial" />;
 }
 
-function HistoryRecordCard({ record }: { record: PatientHistoryRecord }) {
+function HistoryRecordCard({
+  onPress,
+  record,
+}: {
+  onPress: () => void;
+  record: PatientHistoryRecord;
+}) {
   return (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <Text style={styles.date}>{record.dateLabel}</Text>
-        <Text style={styles.time}>{record.timeLabel}</Text>
-      </View>
-      <Text style={styles.intensity}>{record.intensityLabel}</Text>
-      <Text style={styles.detail}>Detonante: {record.triggerLabel}</Text>
-      <Text style={styles.detail}>Duración: {record.durationLabel}</Text>
-    </View>
+    <Pressable accessibilityLabel={`Abrir registro ${record.dateLabel}`} accessibilityRole="button" onPress={onPress}>
+      <AppCard style={styles.card}>
+        <View style={styles.cardHeader}>
+          <Text style={styles.date}>{record.dateLabel}</Text>
+          <Text style={styles.time}>{record.timeLabel}</Text>
+        </View>
+        <StatusBadge label={record.intensityLabel} />
+        <Text style={styles.detail}>Detonante: {record.triggerLabel}</Text>
+        <Text style={styles.detail}>Duración: {record.durationLabel}</Text>
+      </AppCard>
+    </Pressable>
   );
 }
 
@@ -102,9 +113,9 @@ function HistorySkeleton() {
       <Text style={styles.loadingLabel}>Cargando historial</Text>
       {[1, 2, 3].map(item => (
         <View key={item} style={styles.skeletonCard}>
-          <View style={styles.skeletonShort} />
-          <View style={styles.skeletonLong} />
-          <View style={styles.skeletonMedium} />
+          <LoadingSkeleton width="42%" />
+          <LoadingSkeleton height={16} width="74%" />
+          <LoadingSkeleton width="58%" />
         </View>
       ))}
     </View>
@@ -113,64 +124,37 @@ function HistorySkeleton() {
 
 const styles = StyleSheet.create({
   screen: {
-    backgroundColor: '#F6F8F7',
+    backgroundColor: colors.background,
     flex: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 32,
+    paddingHorizontal: spacing['2xl'],
+    paddingVertical: spacing['3xl'],
   },
   scrollScreen: {
-    backgroundColor: '#F6F8F7',
+    backgroundColor: colors.background,
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 24,
-    paddingTop: 32,
-    paddingBottom: 32,
+    paddingHorizontal: spacing['2xl'],
+    paddingTop: spacing['3xl'],
+    paddingBottom: spacing['3xl'],
   },
-  header: {
-    marginBottom: 18,
-  },
-  loadingLabel: { color: '#6F8F83', fontSize: 13, fontWeight: '700', marginBottom: 10 },
+  loadingLabel: { color: colors.primary, fontSize: 13, fontWeight: '700', marginBottom: spacing.sm },
   skeletonCard: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E0E9E5',
-    borderRadius: 18,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.xl,
     borderWidth: 1,
     gap: 10,
-    marginBottom: 12,
-    padding: 16,
-  },
-  skeletonShort: { backgroundColor: '#E7EFEC', borderRadius: 6, height: 13, width: '42%' },
-  skeletonLong: { backgroundColor: '#E7EFEC', borderRadius: 6, height: 16, width: '74%' },
-  skeletonMedium: { backgroundColor: '#E7EFEC', borderRadius: 6, height: 13, width: '58%' },
-  eyebrow: {
-    color: '#6F8F83',
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-  },
-  title: {
-    color: '#1F332D',
-    fontSize: 34,
-    fontWeight: '700',
-    marginTop: 8,
-  },
-  subtitle: {
-    color: '#667A72',
-    fontSize: 15,
-    lineHeight: 22,
-    marginTop: 8,
+    marginBottom: spacing.md,
+    padding: spacing.lg,
   },
   card: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#E0E9E5',
-    borderRadius: 18,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.xl,
     borderWidth: 1,
-    marginBottom: 12,
-    padding: 16,
-    shadowColor: '#29443B',
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
+    marginBottom: spacing.md,
+    padding: spacing.lg,
   },
   cardHeader: {
     alignItems: 'center',
@@ -178,27 +162,21 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   date: {
-    color: '#29443B',
+    color: colors.primaryDark,
     fontSize: 16,
     fontWeight: '700',
     flexShrink: 1,
   },
   time: {
-    color: '#6F8F83',
+    color: colors.primary,
     fontSize: 13,
     fontWeight: '600',
-    marginLeft: 12,
-  },
-  intensity: {
-    color: '#6F8F83',
-    fontSize: 15,
-    fontWeight: '700',
-    marginTop: 12,
+    marginLeft: spacing.md,
   },
   detail: {
-    color: '#667A72',
+    color: colors.textSecondary,
     fontSize: 14,
     lineHeight: 20,
-    marginTop: 6,
+    marginTop: spacing.xs,
   },
 });

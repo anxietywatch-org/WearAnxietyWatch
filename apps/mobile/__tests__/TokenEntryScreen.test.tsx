@@ -8,7 +8,7 @@ import {
   TextInput,
 } from 'react-native';
 import { TokenEntryScreen } from '../src/access/TokenEntryScreen';
-import type { TokenAccessSource } from '../src/access/tokenAccess';
+import type { TokenAccessSource } from '../src/access/tokenAccessSource';
 
 function renderScreen(source: TokenAccessSource) {
   let renderer: ReactTestRenderer.ReactTestRenderer | null = null;
@@ -43,12 +43,26 @@ describe('TokenEntryScreen', () => {
     const source = { validateToken: jest.fn() };
     const renderer = renderScreen(source);
 
+    const button = renderer.root.findByProps({ accessibilityLabel: 'Continuar' });
+    expect(button.props.disabled).toBe(true);
+
     ReactTestRenderer.act(() => {
-      renderer.root.findByProps({ accessibilityLabel: 'Continuar' }).props.onPress();
+      button.props.onPress();
     });
 
     expect(source.validateToken).not.toHaveBeenCalled();
     expect(textValues(renderer)).toContain('Escribe tu token de vinculación para continuar.');
+  });
+
+  test('deshabilita continuar con código incompleto', () => {
+    const renderer = renderScreen({ validateToken: jest.fn() });
+
+    ReactTestRenderer.act(() => {
+      renderer.root.findByType(TextInput).props.onChangeText('AW-123');
+    });
+
+    expect(renderer.root.findByProps({ accessibilityLabel: 'Continuar' }).props.disabled).toBe(true);
+    expect(textValues(renderer)).toContain('Formato: AW-XXXX-XXXX-XXXX');
   });
 
   test('muestra loading mientras valida', async () => {
@@ -124,5 +138,52 @@ describe('TokenEntryScreen', () => {
     });
     expect(onSuccess).toHaveBeenCalledWith({ code: 'AW-PATI-ENT0-0001', role: 'patient' });
     jest.useRealTimers();
+  });
+
+  test('envía el token normalizado al confirmar desde el teclado', async () => {
+    const source = {
+      validateToken: jest.fn(() =>
+        Promise.resolve({ code: 'AW-PATI-ENT0-0001', role: 'patient' as const }),
+      ),
+    };
+    const renderer = renderScreen(source);
+
+    await ReactTestRenderer.act(async () => {
+      renderer.root.findByType(TextInput).props.onChangeText(' aw-pati-ent0-0001 ');
+    });
+    await ReactTestRenderer.act(async () => {
+      const input = renderer.root.findByType(TextInput);
+      input.props.onSubmitEditing();
+      await Promise.resolve();
+    });
+
+    expect(source.validateToken).toHaveBeenCalledWith('AW-PATI-ENT0-0001');
+  });
+
+  test('devuelve el rol caregiver sin cambiar la fuente de acceso', async () => {
+    const onSuccess = jest.fn();
+    const source = {
+      validateToken: jest.fn(() =>
+        Promise.resolve({ code: 'AW-CARE-GIVE-0001', role: 'caregiver' as const }),
+      ),
+    };
+    let renderer: ReactTestRenderer.ReactTestRenderer | null = null;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(
+        <TokenEntryScreen onSuccess={onSuccess} source={source} />,
+      );
+    });
+
+    await ReactTestRenderer.act(async () => {
+      renderer!.root.findByType(TextInput).props.onChangeText('AW-CARE-GIVE-0001');
+    });
+    await ReactTestRenderer.act(async () => {
+      renderer!.root.findByProps({ accessibilityLabel: 'Continuar' }).props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(source.validateToken).toHaveBeenCalledWith('AW-CARE-GIVE-0001');
+    expect(textValues(renderer!)).toContain('Token reconocido. Preparando tu experiencia…');
+    expect(onSuccess).not.toHaveBeenCalled();
   });
 });
