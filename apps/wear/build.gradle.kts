@@ -12,7 +12,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.anxietywatch.wear"
+        applicationId = "com.anxietywatch.mobile"
         minSdk = 30
         targetSdk = 36
         versionCode = 1
