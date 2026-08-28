@@ -9,6 +9,7 @@ class AnxietyWatchApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (android.app.Application.getProcessName().endsWith(":debug_single_batch")) return
         runtime = WearRuntime(this)
     }
 }
