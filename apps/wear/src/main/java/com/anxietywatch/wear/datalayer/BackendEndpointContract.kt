@@ -34,6 +34,7 @@ object BackendEndpointContract {
     const val ACK_SOS_CANCEL_PREFIX = "/fog/v1/ack/sos-cancel/"
     const val ACK_SUSPECTED_PREFIX = "/fog/v1/ack/events/suspected/"
     const val ACK_DECISION_PREFIX = "/fog/v1/ack/events/decision/"
+    const val NACK_TELEMETRY_PREFIX = "/fog/v1/nack/telemetry/"
 
     private const val TELEMETRY_SCHEMA = "wear-telemetry-records-v2"
     private const val SOS_SCHEMA = "wear-sos-trigger-v1"

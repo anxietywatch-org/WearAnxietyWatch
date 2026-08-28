@@ -52,6 +52,27 @@ class WatchDataListenerServiceTest {
     }
 
     @Test
+    fun `terminal telemetry nack path and payload are recognized`() {
+        val batchId = "123e4567-e89b-12d3-a456-426614174000"
+        val path = BackendEndpointContract.NACK_TELEMETRY_PREFIX + batchId
+        val payload = """{"schemaVersion":1,"id":"$batchId","reason":"rejected_permanent"}"""
+
+        assertEquals("TELEMETRY", WatchDataListenerService.terminalNackKind(path)?.name)
+        assertEquals(batchId, WatchDataListenerService.terminalNackBatchId(path, payload.toByteArray()))
+    }
+
+    @Test
+    fun `terminal telemetry nack rejects malformed schema id and unknown paths`() {
+        val batchId = "123e4567-e89b-12d3-a456-426614174000"
+        val path = BackendEndpointContract.NACK_TELEMETRY_PREFIX + batchId
+
+        assertEquals(null, WatchDataListenerService.terminalNackBatchId(path, "{}".toByteArray()))
+        assertEquals(null, WatchDataListenerService.terminalNackBatchId(path, """{"schemaVersion":2,"id":"$batchId","reason":"rejected_permanent"}""".toByteArray()))
+        assertEquals(null, WatchDataListenerService.terminalNackBatchId(path, """{"schemaVersion":1,"id":"other","reason":"rejected_permanent"}""".toByteArray()))
+        assertEquals(null, WatchDataListenerService.terminalNackKind("/fog/v1/nack/telemetry"))
+    }
+
+    @Test
     fun `listener recognizes exact suspected ack path`() {
         assertEquals(
             "SUSPECTED",

@@ -124,6 +124,46 @@ class WearDatabaseTest {
     }
 
     @Test
+    fun `permanent rejection removes batch and readings from retry queries`() {
+        val readingId = db.insertReading(
+            SensorReading.HeartRate(
+                bpm = 80.0,
+                ibiMillis = null,
+                signalQuality = 1.0,
+                capturedAtEpochMillis = 1L,
+                source = "test",
+            ),
+        )
+        db.markTelemetrySent(listOf(readingId), "batch-rejected")
+        db.upsertBatch(
+            StoredBatch("batch-rejected", 1L, 2L, SyncState.SENT, "{}", 1, 0L, false),
+        )
+
+        assertTrue(db.markBatchRejectedPermanent("batch-rejected"))
+        assertTrue(db.pendingBatches(Long.MAX_VALUE).none { it.batchId == "batch-rejected" })
+        assertEquals(0, db.pendingCount())
+        assertEquals(1, db.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM telemetry WHERE sync_state = ?",
+            arrayOf(SyncState.REJECTED_PERMANENT.name),
+        ).use { cursor -> cursor.moveToFirst(); cursor.getInt(0) })
+    }
+
+    @Test
+    fun `unknown permanent rejection does not create a batch`() {
+        assertEquals(false, db.markBatchRejectedPermanent("unknown-batch"))
+        assertTrue(db.pendingBatches(Long.MAX_VALUE).isEmpty())
+    }
+
+    @Test
+    fun `permanent rejection is idempotent`() {
+        db.upsertBatch(StoredBatch("batch-rejected", 1L, 2L, SyncState.SENT, "{}", 1, 0L, false))
+
+        assertTrue(db.markBatchRejectedPermanent("batch-rejected"))
+        assertTrue(db.markBatchRejectedPermanent("batch-rejected"))
+        assertTrue(db.pendingBatches(Long.MAX_VALUE).none { it.batchId == "batch-rejected" })
+    }
+
+    @Test
     fun `sos and cancellation coexist and are acknowledged independently`() {
         val event = PendingEvent(
             startedAtEpochMillis = 1_000L,

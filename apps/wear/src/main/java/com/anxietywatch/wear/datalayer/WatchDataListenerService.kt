@@ -17,7 +17,8 @@ import java.util.UUID
  *  - `/fog/v1/ack/events/suspected/{eventId}`
  *  - `/fog/v1/ack/events/decision/{eventId}`
  *
- * y marca los lotes/eventos como CONFIRMED en la base local.
+ * y marca los lotes/eventos como CONFIRMED en la base local. Los rechazos
+ * permanentes de telemetría usan una ruta separada y no son reintentables.
  */
 class WatchDataListenerService : WearableListenerService() {
 
@@ -26,6 +27,11 @@ class WatchDataListenerService : WearableListenerService() {
         val runtime = (applicationContext as? AnxietyWatchApplication)?.runtime ?: return
         if (path == BackendEndpointContract.PAIRING_REQUEST_ENDPOINT) {
             handlePairingRequest(messageEvent, runtime)
+            return
+        }
+        if (terminalNackKind(path) == NackKind.TELEMETRY) {
+            val batchId = terminalNackBatchId(path, messageEvent.data) ?: return
+            runtime.handleTerminalNack(batchId)
             return
         }
         when (ackKind(path)) {
@@ -73,6 +79,7 @@ class WatchDataListenerService : WearableListenerService() {
         const val TAG = "WatchDataListener"
 
         internal enum class AckKind { TELEMETRY, SOS, SOS_CANCEL, SUSPECTED, DECISION }
+        internal enum class NackKind { TELEMETRY }
 
         internal fun ackKind(path: String): AckKind? = when {
             path.startsWith(BackendEndpointContract.ACK_TELEMETRY_PREFIX) -> AckKind.TELEMETRY
@@ -84,6 +91,23 @@ class WatchDataListenerService : WearableListenerService() {
         }
 
         internal fun ackEventId(path: String, prefix: String): String = path.removePrefix(prefix)
+
+        internal fun terminalNackKind(path: String): NackKind? = when {
+            path.startsWith(BackendEndpointContract.NACK_TELEMETRY_PREFIX) -> NackKind.TELEMETRY
+            else -> null
+        }
+
+        internal fun terminalNackBatchId(path: String, payload: ByteArray): String? {
+            val pathId = path.removePrefix(BackendEndpointContract.NACK_TELEMETRY_PREFIX)
+            if (!isValidUuid(pathId)) return null
+            return runCatching {
+                val json = JSONObject(String(payload, Charsets.UTF_8))
+                require(json.optInt("schemaVersion", -1) == 1)
+                require(json.optString("id") == pathId)
+                require(json.optString("reason") == "rejected_permanent")
+                pathId
+            }.getOrNull()
+        }
 
         private fun isValidUuid(value: String): Boolean =
             runCatching { UUID.fromString(value) }.getOrNull()?.let { it != UUID(0L, 0L) } == true

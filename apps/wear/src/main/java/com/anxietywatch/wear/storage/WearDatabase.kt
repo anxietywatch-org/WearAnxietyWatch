@@ -19,6 +19,7 @@ enum class SyncState {
     SENT,
     CONFIRMED,
     FAILED,
+    REJECTED_PERMANENT,
 }
 
 data class StoredTelemetry(
@@ -326,6 +327,30 @@ db.execSQL("DROP TABLE events")
     }
 
     @Synchronized
+    internal fun batchById(batchId: String): StoredBatch? = readableDatabase.query(
+        "sync_batches",
+        arrayOf("batch_id", "from_millis", "to_millis", "state", "payload", "attempts", "next_attempt_at", "remote_ack"),
+        "batch_id = ?",
+        arrayOf(batchId),
+        null,
+        null,
+        null,
+        "1",
+    ).use { cursor ->
+        if (!cursor.moveToFirst()) return null
+        StoredBatch(
+            batchId = cursor.getString(0),
+            fromMillis = cursor.getLong(1),
+            toMillis = cursor.getLong(2),
+            state = SyncState.valueOf(cursor.getString(3)),
+            payload = cursor.getString(4),
+            attempts = cursor.getInt(5),
+            nextAttemptAt = cursor.getLong(6),
+            remoteAck = cursor.getInt(7) == 1,
+        )
+    }
+
+    @Synchronized
     fun pendingBatches(now: Long): List<StoredBatch> = readableDatabase.query(
         "sync_batches",
         arrayOf("batch_id", "from_millis", "to_millis", "state", "payload", "attempts", "next_attempt_at", "remote_ack"),
@@ -358,6 +383,23 @@ db.execSQL("DROP TABLE events")
             put("remote_ack", 1)
         }
         writableDatabase.update("sync_batches", values, "batch_id = ?", arrayOf(batchId))
+    }
+
+    @Synchronized
+    fun markBatchRejectedPermanent(batchId: String): Boolean {
+        val values = ContentValues().apply {
+            put("state", SyncState.REJECTED_PERMANENT.name)
+            put("remote_ack", 0)
+        }
+        val updated = writableDatabase.update("sync_batches", values, "batch_id = ?", arrayOf(batchId))
+        if (updated == 0) return false
+        writableDatabase.update(
+            "telemetry",
+            ContentValues().apply { put("sync_state", SyncState.REJECTED_PERMANENT.name) },
+            "batch_id = ?",
+            arrayOf(batchId),
+        )
+        return true
     }
 
     @Synchronized

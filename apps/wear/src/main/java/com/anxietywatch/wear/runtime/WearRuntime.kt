@@ -167,6 +167,10 @@ class WearRuntime(context: Context) {
         outbox.handleAck(batchId, eventId, sosCancelEventId, suspectedEventId, decisionEventId)
     }
 
+    fun handleTerminalNack(batchId: String) {
+        outbox.handleTerminalNack(batchId)
+    }
+
     fun navigate(screen: WearScreen) {
         mutableState.value = mutableState.value.copy(screen = screen)
     }

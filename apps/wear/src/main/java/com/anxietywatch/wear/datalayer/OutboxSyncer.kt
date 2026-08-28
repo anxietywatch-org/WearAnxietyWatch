@@ -343,6 +343,14 @@ suspend fun dispatchEventNow(event: PendingEvent) {
         }
     }
 
+    fun handleTerminalNack(batchId: String) {
+        scope.launch {
+            if (!database.markBatchRejectedPermanent(batchId)) {
+                Log.d(TAG, "unknown terminal nack")
+            }
+        }
+    }
+
     private suspend fun sendData(node: String, route: String, payload: ByteArray) {
         try {
             transportOverride?.sendData(node, route, payload)
