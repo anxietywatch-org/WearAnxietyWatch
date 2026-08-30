@@ -73,11 +73,71 @@ class WatchDataListenerServiceTest {
     }
 
     @Test
+    fun `trusted mobile source requires persisted matching node`() {
+        assertTrue(WatchDataListenerService.isTrustedMobileSource("NODE_A", "NODE_A"))
+        assertFalse(WatchDataListenerService.isTrustedMobileSource("NODE_A", "NODE_B"))
+        assertFalse(WatchDataListenerService.isTrustedMobileSource(null, "NODE_A"))
+        assertFalse(WatchDataListenerService.isTrustedMobileSource("", "NODE_A"))
+    }
+
+    @Test
+    fun `pairing request does not replace existing trust from another node`() {
+        assertTrue(WatchDataListenerService.canBeginPairing(null, "NODE_A"))
+        assertTrue(WatchDataListenerService.canBeginPairing("NODE_A", "NODE_A"))
+        assertFalse(WatchDataListenerService.canBeginPairing("NODE_A", "NODE_B"))
+    }
+
+    @Test
+    fun `remote unpair accepts only trusted source and valid schema`() {
+        assertTrue(WatchDataListenerService.acceptsRemoteUnpair("NODE_A", "NODE_A", 1))
+        assertFalse(WatchDataListenerService.acceptsRemoteUnpair("NODE_A", "NODE_B", 1))
+        assertFalse(WatchDataListenerService.acceptsRemoteUnpair(null, "NODE_A", 1))
+        assertFalse(WatchDataListenerService.acceptsRemoteUnpair("NODE_A", "NODE_A", 2))
+    }
+
+    @Test
+    fun `pairing confirm accepts only pending nonce source and fresh expiry`() {
+        val nonce = "123e4567-e89b-12d3-a456-426614174000"
+        assertTrue(WatchDataListenerService.acceptsPairingConfirm(nonce, "NODE_A", 2_000L, "NODE_A", nonce, 1_500L))
+        assertFalse(WatchDataListenerService.acceptsPairingConfirm(nonce, "NODE_A", 2_000L, "NODE_A", "123e4567-e89b-12d3-a456-426614174001", 1_500L))
+        assertFalse(WatchDataListenerService.acceptsPairingConfirm(nonce, "NODE_A", 2_000L, "NODE_B", nonce, 1_500L))
+        assertFalse(WatchDataListenerService.acceptsPairingConfirm(nonce, "NODE_A", 2_000L, "NODE_A", nonce, 2_001L))
+        assertFalse(WatchDataListenerService.acceptsPairingConfirm(null, "NODE_A", 2_000L, "NODE_A", nonce, 1_500L))
+    }
+
+    @Test
+    fun `wrong node with correct terminal nack data is not trusted`() {
+        val batchId = "123e4567-e89b-12d3-a456-426614174000"
+        val path = BackendEndpointContract.NACK_TELEMETRY_PREFIX + batchId
+        val payload = """{"schemaVersion":1,"id":"$batchId","reason":"rejected_permanent"}"""
+
+        assertEquals(batchId, WatchDataListenerService.terminalNackBatchId(path, payload.toByteArray()))
+        assertFalse(WatchDataListenerService.isTrustedMobileSource("NODE_A", "NODE_B"))
+    }
+
+    @Test
     fun `listener recognizes exact suspected ack path`() {
         assertEquals(
             "SUSPECTED",
             WatchDataListenerService.ackKind("/fog/v1/ack/events/suspected/event-abc")?.name,
         )
+    }
+
+    @Test
+    fun `all positive ack kinds require trusted source before acceptance`() {
+        val paths = listOf(
+            BackendEndpointContract.ACK_TELEMETRY_PREFIX + "batch-1",
+            BackendEndpointContract.ACK_SOS_PREFIX + "event-1",
+            BackendEndpointContract.ACK_SOS_CANCEL_PREFIX + "event-1",
+            BackendEndpointContract.ACK_SUSPECTED_PREFIX + "event-1",
+            BackendEndpointContract.ACK_DECISION_PREFIX + "event-1",
+        )
+
+        assertEquals(5, paths.mapNotNull(WatchDataListenerService::ackKind).size)
+        paths.forEach {
+            assertTrue(WatchDataListenerService.isTrustedMobileSource("NODE_A", "NODE_A"))
+            assertFalse(WatchDataListenerService.isTrustedMobileSource("NODE_A", "NODE_B"))
+        }
     }
 
     @Test

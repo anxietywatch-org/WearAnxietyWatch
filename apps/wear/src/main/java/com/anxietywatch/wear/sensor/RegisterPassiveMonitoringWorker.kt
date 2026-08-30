@@ -6,6 +6,7 @@ import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.PassiveListenerConfig
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.anxietywatch.wear.storage.WearDatabase
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,6 +16,14 @@ class RegisterPassiveMonitoringWorker(
     workerParameters: WorkerParameters,
 ) : CoroutineWorker(appContext, workerParameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val database = WearDatabase(applicationContext)
+        try {
+            if (!database.shouldAutoMonitor()) {
+                return@withContext Result.success()
+            }
+        } finally {
+            database.close()
+        }
         if (!PermissionPolicy.hasBackgroundHeartRate(applicationContext)) {
             return@withContext Result.success()
         }

@@ -45,6 +45,12 @@ data class StoredEventOperation(
     val event: PendingEvent,
 )
 
+data class PendingMobilePairing(
+    val nonce: String,
+    val sourceNodeId: String,
+    val expiresAtMillis: Long,
+)
+
 class WearDatabase(context: Context) : SQLiteOpenHelper(
     context,
     DATABASE_NAME,
@@ -724,6 +730,70 @@ db.execSQL("DROP TABLE events")
     }
 
     @Synchronized
+    fun deleteSetting(key: String) {
+        writableDatabase.delete("settings", "key = ?", arrayOf(key))
+    }
+
+    @Synchronized
+    fun savePendingMobilePairing(nonce: String, sourceNodeId: String, expiresAtMillis: Long) {
+        saveSetting(PAIRING_PENDING_NONCE_KEY, nonce)
+        saveSetting(PAIRING_PENDING_SOURCE_NODE_KEY, sourceNodeId)
+        saveSetting(PAIRING_PENDING_EXPIRES_AT_KEY, expiresAtMillis.toString())
+    }
+
+    @Synchronized
+    fun pendingMobilePairing(): PendingMobilePairing? {
+        val nonce = setting(PAIRING_PENDING_NONCE_KEY)?.takeIf(::isValidInstallationId) ?: return null
+        val sourceNodeId = setting(PAIRING_PENDING_SOURCE_NODE_KEY)?.takeIf(String::isNotBlank) ?: return null
+        val expiresAt = setting(PAIRING_PENDING_EXPIRES_AT_KEY)?.toLongOrNull() ?: return null
+        return PendingMobilePairing(nonce, sourceNodeId, expiresAt)
+    }
+
+    @Synchronized
+    fun clearPendingMobilePairing() {
+        deleteSetting(PAIRING_PENDING_NONCE_KEY)
+        deleteSetting(PAIRING_PENDING_SOURCE_NODE_KEY)
+        deleteSetting(PAIRING_PENDING_EXPIRES_AT_KEY)
+    }
+
+    @Synchronized
+    fun trustedMobileNodeId(): String? = setting(TRUSTED_MOBILE_NODE_ID_KEY)?.takeIf(String::isNotBlank)
+
+    @Synchronized
+    fun saveTrustedMobileNodeId(sourceNodeId: String, establishedAtMillis: Long = System.currentTimeMillis()) {
+        require(sourceNodeId.isNotBlank()) { "Trusted mobile node must not be blank" }
+        saveSetting(TRUSTED_MOBILE_NODE_ID_KEY, sourceNodeId)
+        saveSetting(TRUSTED_MOBILE_NODE_ESTABLISHED_AT_KEY, establishedAtMillis.toString())
+    }
+
+    @Synchronized
+    fun trustedMobileNodeEstablishedAtMillis(): Long? = setting(TRUSTED_MOBILE_NODE_ESTABLISHED_AT_KEY)?.toLongOrNull()
+
+    @Synchronized
+    fun clearTrustedMobileNodeId() {
+        deleteSetting(TRUSTED_MOBILE_NODE_ID_KEY)
+        deleteSetting(TRUSTED_MOBILE_NODE_ESTABLISHED_AT_KEY)
+    }
+
+    @Synchronized
+    fun clearPairingAuthorization() {
+        clearTrustedMobileNodeId()
+        clearPendingMobilePairing()
+    }
+
+    @Synchronized
+    fun isMonitoringEnabled(): Boolean = setting(MONITORING_ENABLED_KEY)?.toBooleanStrictOrNull() ?: false
+
+    /** Durable trust is the authorization for automatic monitoring. */
+    @Synchronized
+    fun shouldAutoMonitor(): Boolean = !trustedMobileNodeId().isNullOrBlank() && isMonitoringEnabled()
+
+    @Synchronized
+    fun saveMonitoringEnabled(enabled: Boolean) {
+        saveSetting(MONITORING_ENABLED_KEY, enabled.toString())
+    }
+
+    @Synchronized
     fun getOrCreateWearableInstallationId(): String {
         val existing = setting(WEARABLE_INSTALLATION_ID_KEY)
             ?.trim()
@@ -758,6 +828,12 @@ db.execSQL("DROP TABLE events")
     companion object {
         private const val DATABASE_NAME = "anxietywatch-wear.db"
         private const val WEARABLE_INSTALLATION_ID_KEY = "wearable_installation_id"
+        private const val PAIRING_PENDING_NONCE_KEY = "pairing_pending_nonce"
+        private const val PAIRING_PENDING_SOURCE_NODE_KEY = "pairing_pending_source_node_id"
+        private const val PAIRING_PENDING_EXPIRES_AT_KEY = "pairing_pending_expires_at"
+        private const val TRUSTED_MOBILE_NODE_ID_KEY = "trusted_mobile_node_id"
+        private const val TRUSTED_MOBILE_NODE_ESTABLISHED_AT_KEY = "trusted_mobile_node_established_at"
+        const val MONITORING_ENABLED_KEY = "monitoring_enabled"
         const val EVENT_KIND_SOS = "sos"
         const val EVENT_KIND_SOS_CANCEL = "sos-cancel"
         const val EVENT_KIND_SUSPECTED = "suspected"

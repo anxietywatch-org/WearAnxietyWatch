@@ -28,6 +28,8 @@ object BackendEndpointContract {
     const val EVENTS_DECISION_ENDPOINT = "/fog/v1/events/decision"
     const val PAIRING_REQUEST_ENDPOINT = "/fog/v1/pairing/request"
     const val PAIRING_IDENTITY_ENDPOINT = "/fog/v1/pairing/identity"
+    const val PAIRING_CONFIRM_ENDPOINT = "/fog/v1/pairing/confirm"
+    const val PAIRING_UNPAIR_ENDPOINT = "/fog/v1/pairing/unpair"
 
     const val ACK_TELEMETRY_PREFIX = "/fog/v1/ack/telemetry/"
     const val ACK_SOS_PREFIX = "/fog/v1/ack/sos/"

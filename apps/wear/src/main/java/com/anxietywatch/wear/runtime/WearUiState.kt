@@ -31,6 +31,7 @@ data class WearUiState(
     val phoneConnected: Boolean = false,
     val batteryPercent: Int = 0,
     val pendingSamples: Int = 0,
+    val monitoringEnabled: Boolean = false,
     val simulatedData: Boolean = false,
     val anomalySimulation: Boolean = false,
     val physicalActivity: Boolean = false,

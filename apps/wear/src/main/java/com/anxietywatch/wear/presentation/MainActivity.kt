@@ -40,6 +40,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+            intent.getBooleanExtra(DEBUG_STOP_MONITORING, false)
+        ) {
+            runtime.stopMonitoringExplicitly()
+        }
         setContent {
             AnxietyWatchTheme {
                 AnxietyWatchApp(
@@ -60,5 +65,9 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         runtime.stopForegroundMonitoring()
         super.onStop()
+    }
+
+    private companion object {
+        const val DEBUG_STOP_MONITORING = "debug_stop_monitoring"
     }
 }

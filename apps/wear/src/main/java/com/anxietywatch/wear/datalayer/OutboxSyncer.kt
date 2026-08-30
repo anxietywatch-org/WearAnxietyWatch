@@ -110,7 +110,9 @@ suspend fun dispatchEventNow(event: PendingEvent) {
     }
 
     private suspend fun runSyncCycle(nodeId: String? = null) {
+        val trustedNode = database.trustedMobileNodeId() ?: return
         val node = nodeId ?: connectedNode()?.id ?: return
+        if (node != trustedNode) return
         Log.d(TAG, "sync nodeId=$node")
         announceIfNeeded(node)
         // 1. Explicit SOS/SOS_CANCEL always eligible (emergency operations)
@@ -273,7 +275,8 @@ suspend fun dispatchEventNow(event: PendingEvent) {
 
     private suspend fun sendOutstandingBatches(node: String): Boolean {
         val now = System.currentTimeMillis()
-        val outstanding = database.pendingBatches(now)
+        val trustedSince = database.trustedMobileNodeEstablishedAtMillis() ?: return false
+        val outstanding = database.pendingBatches(now).filter { it.fromMillis >= trustedSince }
         for (batch in outstanding) {
             val route = BackendEndpointContract.telemetryPath(batch.batchId)
             try {
@@ -295,23 +298,27 @@ suspend fun dispatchEventNow(event: PendingEvent) {
     }
 
     private suspend fun sendNewTelemetryBatches(node: String): Boolean {
+        if (!database.shouldAutoMonitor()) return false
+        val trustedSince = database.trustedMobileNodeEstablishedAtMillis() ?: return false
         var limit = MAX_TELEMETRY_PER_BATCH
-        var pending = database.pendingTelemetry(limit)
+        var pending = database.pendingTelemetry(limit).filter { it.capturedAtEpochMillis >= trustedSince }
         if (pending.isEmpty()) return false
         val batchId = UUID.randomUUID().toString()
         var payload = BackendEndpointContract.telemetryEnvelope(batchId, pending).toString()
         while (payload.toByteArray().size > MAX_BATCH_BYTES && limit > 1) {
             limit = (limit / 2).coerceAtLeast(1)
-            pending = database.pendingTelemetry(limit)
+            pending = database.pendingTelemetry(limit).filter { it.capturedAtEpochMillis >= trustedSince }
             payload = BackendEndpointContract.telemetryEnvelope(batchId, pending).toString()
         }
         if (payload.toByteArray().size > MAX_BATCH_BYTES) {
             database.markTelemetryFailed(listOf(pending.single().id))
             return false
         }
+        if (!database.shouldAutoMonitor()) return false
         val route = BackendEndpointContract.telemetryPath(batchId)
         try {
             sendData(node, route, payload.toByteArray())
+            if (!database.shouldAutoMonitor()) return true
             val now = System.currentTimeMillis()
             database.upsertBatch(
                 StoredBatch(
