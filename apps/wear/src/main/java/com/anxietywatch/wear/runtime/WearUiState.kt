@@ -2,6 +2,7 @@ package com.anxietywatch.wear.runtime
 
 import com.anxietywatch.wear.domain.CapabilityStatus
 import com.anxietywatch.wear.domain.MonitoringState
+import com.anxietywatch.wear.sensor.SensorRegistrationState
 
 enum class WearScreen {
     HOME,
@@ -32,6 +33,9 @@ data class WearUiState(
     val batteryPercent: Int = 0,
     val pendingSamples: Int = 0,
     val monitoringEnabled: Boolean = false,
+    val lastSensorSampleAtMillis: Long? = null,
+    val lastHeartRateSampleAtMillis: Long? = null,
+    val sensorRegistrationState: SensorRegistrationState = SensorRegistrationState.STOPPED,
     val simulatedData: Boolean = false,
     val anomalySimulation: Boolean = false,
     val physicalActivity: Boolean = false,

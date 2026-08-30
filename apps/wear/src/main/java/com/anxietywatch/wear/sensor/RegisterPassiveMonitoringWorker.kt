@@ -42,6 +42,7 @@ class RegisterPassiveMonitoringWorker(
                 }
             }
             if (requested.isEmpty()) return@runCatching
+            client.clearPassiveListenerServiceAsync().get(20, TimeUnit.SECONDS)
             val config = PassiveListenerConfig.builder()
                 .setDataTypes(requested)
                 .setShouldUserActivityInfoBeRequested(

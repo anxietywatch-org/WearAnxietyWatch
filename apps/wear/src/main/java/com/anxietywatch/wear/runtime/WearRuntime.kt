@@ -30,6 +30,8 @@ import com.anxietywatch.wear.sensor.PermissionPolicy
 import com.anxietywatch.wear.sensor.RegisterPassiveMonitoringWorker
 import com.anxietywatch.wear.sensor.SamsungSensorProvider
 import com.anxietywatch.wear.sensor.SensorProvider
+import com.anxietywatch.wear.sensor.SensorRegistrationState
+import com.anxietywatch.wear.sensor.SensorWatchdog
 import com.anxietywatch.wear.storage.WearDatabase
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
@@ -76,6 +78,15 @@ class WearRuntime(context: Context) {
     private var activeEventKind: String? = null
     private val processing = AtomicBoolean(false)
     private val monitoringGate = Mutex()
+    private val sensorWatchdog = SensorWatchdog(
+        scope = scope,
+        isAuthorized = { database.shouldAutoMonitor() },
+        lastSampleAt = { mutableState.value.lastSensorSampleAtMillis },
+        onStateChanged = { state ->
+            mutableState.value = mutableState.value.copy(sensorRegistrationState = state)
+        },
+        recover = { recoverSensors() },
+    )
 
     init {
         refreshStaticState()
@@ -90,6 +101,7 @@ class WearRuntime(context: Context) {
         if (database.shouldAutoMonitor() && PermissionPolicy.hasForegroundHeartRate(appContext)) {
             enqueuePassiveRegistration()
         }
+        if (database.shouldAutoMonitor()) sensorWatchdog.start()
     }
 
     fun wearableInstallationId(): String = database.getOrCreateWearableInstallationId()
@@ -127,9 +139,10 @@ class WearRuntime(context: Context) {
     }
 
     fun activateAutomaticMonitoring() {
-        if (!database.shouldAutoMonitor()) return
+        if (database.trustedMobileNodeId().isNullOrBlank()) return
         database.saveMonitoringEnabled(true)
         mutableState.value = mutableState.value.copy(monitoringEnabled = true)
+        sensorWatchdog.start()
         if (PermissionPolicy.hasForegroundHeartRate(appContext)) {
             enqueuePassiveRegistration()
             startForegroundMonitoring()
@@ -155,6 +168,7 @@ class WearRuntime(context: Context) {
             return
         }
         if (monitoringJob?.isActive == true) return
+        mutableState.value = mutableState.value.copy(sensorRegistrationState = SensorRegistrationState.REGISTERING)
         monitoringJob = scope.launch {
             val simulated = mutableState.value.simulatedData
             val heartProvider: SensorProvider = if (simulated) {
@@ -167,6 +181,7 @@ class WearRuntime(context: Context) {
             updateCapabilities(heartProvider)
             mutableState.value = mutableState.value.copy(
                 screen = WearScreen.MONITORING,
+                sensorRegistrationState = SensorRegistrationState.ACTIVE,
                 message = if (simulated) "Datos simulados activos" else "Monitoreo activo",
             )
             merge(heartProvider.readings(), if (simulated) kotlinx.coroutines.flow.emptyFlow() else motionProvider.readings())
@@ -181,9 +196,11 @@ class WearRuntime(context: Context) {
     }
 
     fun stopForegroundMonitoring() {
+        if (database.shouldAutoMonitor()) return
         scope.launch {
             monitoringJob?.cancelAndJoin()
             monitoringJob = null
+            mutableState.value = mutableState.value.copy(sensorRegistrationState = SensorRegistrationState.STOPPED)
             haptics.cancel()
         }
     }
@@ -194,9 +211,11 @@ class WearRuntime(context: Context) {
 
     fun stopMonitoringExplicitly() {
         database.saveMonitoringEnabled(false)
+        sensorWatchdog.stop()
         mutableState.value = mutableState.value.copy(
             screen = WearScreen.HOME,
             monitoringEnabled = false,
+            sensorRegistrationState = SensorRegistrationState.STOPPED,
             message = "Monitoreo detenido",
         )
         scope.launch {
@@ -415,6 +434,14 @@ class WearRuntime(context: Context) {
     private suspend fun processReading(reading: SensorReading) {
         if (!processing.compareAndSet(false, true)) return
         try {
+            if (database.shouldAutoMonitor() && reading.isSensorSample()) {
+                val timestamp = reading.capturedAtEpochMillis
+                mutableState.value = mutableState.value.copy(
+                    lastSensorSampleAtMillis = timestamp,
+                    lastHeartRateSampleAtMillis = if (reading is SensorReading.HeartRate) timestamp else mutableState.value.lastHeartRateSampleAtMillis,
+                    sensorRegistrationState = SensorRegistrationState.ACTIVE,
+                )
+            }
             val persisted = monitoringGate.withLock {
                 if (!database.shouldAutoMonitor()) {
                     false
@@ -610,6 +637,23 @@ class WearRuntime(context: Context) {
         )
     }
 
+    private suspend fun recoverSensors() {
+        if (!database.shouldAutoMonitor()) return
+        mutableState.value = mutableState.value.copy(sensorRegistrationState = SensorRegistrationState.RECOVERING)
+        withContext(Dispatchers.IO) {
+            runCatching {
+                HealthServices.getClient(appContext).passiveMonitoringClient
+                    .clearPassiveListenerServiceAsync()
+                    .get(20, TimeUnit.SECONDS)
+            }
+        }
+        if (!database.shouldAutoMonitor()) return
+        enqueuePassiveRegistration()
+        if (monitoringJob?.isActive != true && PermissionPolicy.hasForegroundHeartRate(appContext)) {
+            startForegroundMonitoring()
+        }
+    }
+
     private fun startStatusLoop() {
         if (statusJob?.isActive == true) return
         statusJob = scope.launch {
@@ -676,3 +720,6 @@ class WearRuntime(context: Context) {
         private const val PAIRING_TIMEOUT_MILLIS = 5 * 60 * 1000L
     }
 }
+
+private fun SensorReading.isSensorSample(): Boolean =
+    this is SensorReading.HeartRate || this is SensorReading.Steps
