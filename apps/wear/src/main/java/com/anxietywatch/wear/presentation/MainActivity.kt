@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.anxietywatch.wear.AnxietyWatchApplication
 import com.anxietywatch.wear.presentation.theme.AnxietyWatchTheme
 import com.anxietywatch.wear.sensor.PermissionPolicy
+import com.anxietywatch.wear.observability.DebugTrace
 
 class MainActivity : ComponentActivity() {
     private val runtime
@@ -59,10 +60,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        DebugTrace.sensor("ACTIVITY_START")
         runtime.startForegroundMonitoring()
     }
 
     override fun onStop() {
+        DebugTrace.sensor("ACTIVITY_STOP")
         runtime.stopForegroundMonitoring()
         super.onStop()
     }

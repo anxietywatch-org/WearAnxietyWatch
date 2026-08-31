@@ -2,6 +2,7 @@ package com.anxietywatch.wear.datalayer
 
 import android.util.Log
 import com.anxietywatch.wear.AnxietyWatchApplication
+import com.anxietywatch.wear.observability.DebugTrace
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
@@ -40,6 +41,7 @@ class WatchDataListenerService : WearableListenerService() {
         if (terminalNackKind(path) == NackKind.TELEMETRY) {
             if (!isTrustedMobileSource(runtime, messageEvent.sourceNodeId, "telemetry_nack")) return
             val batchId = terminalNackBatchId(path, messageEvent.data) ?: return
+            DebugTrace.telemetry("TERMINAL_NACK_RECEIVED", batchId)
             runtime.handleTerminalNack(batchId)
             return
         }
@@ -47,7 +49,9 @@ class WatchDataListenerService : WearableListenerService() {
         if (ackKind != null && !isTrustedMobileSource(runtime, messageEvent.sourceNodeId, "ack")) return
         when (ackKind) {
             AckKind.TELEMETRY -> {
-                runtime.handleAck(batchId = ackEventId(path, BackendEndpointContract.ACK_TELEMETRY_PREFIX))
+                val batchId = ackEventId(path, BackendEndpointContract.ACK_TELEMETRY_PREFIX)
+                DebugTrace.telemetry("ACK_RECEIVED", batchId)
+                runtime.handleAck(batchId = batchId)
             }
             AckKind.SOS -> {
                 runtime.handleAck(eventId = ackEventId(path, BackendEndpointContract.ACK_SOS_PREFIX))

@@ -14,6 +14,7 @@ import com.anxietywatch.wear.domain.DeviceCapabilities
 import com.anxietywatch.wear.domain.SensorCapability
 import com.anxietywatch.wear.domain.SensorKind
 import com.anxietywatch.wear.domain.SensorReading
+import com.anxietywatch.wear.observability.DebugTrace
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -95,6 +96,7 @@ class HealthServicesSensorProvider(
             }
 
             override fun onDataReceived(data: DataPointContainer) {
+                DebugTrace.sensor("HR_CALLBACK", "ageMs=0|source=measure")
                 data.getData(DataType.HEART_RATE_BPM).forEach { point ->
                     val bpm = point.value
                     if (bpm in 20.0..240.0) {
@@ -113,6 +115,7 @@ class HealthServicesSensorProvider(
         }
 
         runCatching {
+            DebugTrace.sensor("MEASURE_REGISTER")
             measureClient.registerMeasureCallback(DataType.HEART_RATE_BPM, callback)
         }.onFailure { error ->
             trySend(
@@ -128,6 +131,7 @@ class HealthServicesSensorProvider(
         }
 
         awaitClose {
+            DebugTrace.sensor("MEASURE_UNREGISTER")
             measureClient.unregisterMeasureCallbackAsync(DataType.HEART_RATE_BPM, callback)
         }
     }

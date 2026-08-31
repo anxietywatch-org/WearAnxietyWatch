@@ -23,6 +23,7 @@ import com.anxietywatch.wear.monitoring.FeatureExtractor
 import com.anxietywatch.wear.monitoring.MonitoringStateMachine
 import com.anxietywatch.wear.monitoring.PreliminaryDetector
 import com.anxietywatch.wear.monitoring.SampleBuffer
+import com.anxietywatch.wear.observability.DebugTrace
 import com.anxietywatch.wear.sensor.AndroidMotionSensorProvider
 import com.anxietywatch.wear.sensor.FakeSensorProvider
 import com.anxietywatch.wear.sensor.HealthServicesSensorProvider
@@ -83,6 +84,7 @@ class WearRuntime(context: Context) {
         isAuthorized = { database.shouldAutoMonitor() },
         lastSampleAt = { mutableState.value.lastSensorSampleAtMillis },
         onStateChanged = { state ->
+            DebugTrace.sensor("WATCHDOG_STATE", "state=$state")
             mutableState.value = mutableState.value.copy(sensorRegistrationState = state)
         },
         recover = { recoverSensors() },
@@ -91,6 +93,7 @@ class WearRuntime(context: Context) {
     init {
         refreshStaticState()
         outbox.start()
+        DebugTrace.sensor("AUTO_MONITOR_CHECK", "result=${database.shouldAutoMonitor()}")
         if (!database.trustedMobileNodeId().isNullOrBlank()) {
             database.saveMonitoringEnabled(true)
             mutableState.value = mutableState.value.copy(monitoringEnabled = true)
@@ -139,8 +142,10 @@ class WearRuntime(context: Context) {
     }
 
     fun activateAutomaticMonitoring() {
+        DebugTrace.sensor("AUTO_MONITOR_CHECK", "result=${database.shouldAutoMonitor()}|source=activate")
         if (database.trustedMobileNodeId().isNullOrBlank()) return
         database.saveMonitoringEnabled(true)
+        DebugTrace.sensor("AUTO_MONITOR_RESULT", "enabled=true|source=activate")
         mutableState.value = mutableState.value.copy(monitoringEnabled = true)
         sensorWatchdog.start()
         if (PermissionPolicy.hasForegroundHeartRate(appContext)) {
@@ -150,6 +155,7 @@ class WearRuntime(context: Context) {
     }
 
     fun startForegroundMonitoring() {
+        DebugTrace.sensor("AUTO_MONITOR_CHECK", "result=${database.shouldAutoMonitor()}|source=start")
         if (!database.shouldAutoMonitor()) {
             database.saveMonitoringEnabled(false)
             mutableState.value = mutableState.value.copy(
@@ -168,6 +174,7 @@ class WearRuntime(context: Context) {
             return
         }
         if (monitoringJob?.isActive == true) return
+        DebugTrace.sensor("MONITOR_START")
         mutableState.value = mutableState.value.copy(sensorRegistrationState = SensorRegistrationState.REGISTERING)
         monitoringJob = scope.launch {
             val simulated = mutableState.value.simulatedData
@@ -196,7 +203,10 @@ class WearRuntime(context: Context) {
     }
 
     fun stopForegroundMonitoring() {
-        if (database.shouldAutoMonitor()) return
+        val autoMonitor = database.shouldAutoMonitor()
+        DebugTrace.sensor("AUTO_MONITOR_CHECK", "result=$autoMonitor|source=stop")
+        if (autoMonitor) return
+        DebugTrace.sensor("MONITOR_STOP", "source=activity")
         scope.launch {
             monitoringJob?.cancelAndJoin()
             monitoringJob = null
@@ -210,6 +220,7 @@ class WearRuntime(context: Context) {
     }
 
     fun stopMonitoringExplicitly() {
+        DebugTrace.sensor("MONITOR_STOP", "source=explicit")
         database.saveMonitoringEnabled(false)
         sensorWatchdog.stop()
         mutableState.value = mutableState.value.copy(
@@ -222,6 +233,7 @@ class WearRuntime(context: Context) {
             WorkManager.getInstance(appContext).cancelUniqueWork(RegisterPassiveMonitoringWorker.UNIQUE_WORK_NAME)
             withContext(Dispatchers.IO) {
                 runCatching {
+                    DebugTrace.sensor("PASSIVE_UNREGISTER", "source=explicit")
                     HealthServices.getClient(appContext).passiveMonitoringClient
                         .clearPassiveListenerServiceAsync()
                         .get(20, TimeUnit.SECONDS)
@@ -235,6 +247,7 @@ class WearRuntime(context: Context) {
     }
 
     fun onPermissionsResult() {
+        DebugTrace.sensor("AUTO_MONITOR_CHECK", "result=${database.shouldAutoMonitor()}|source=permissions")
         if (PermissionPolicy.hasForegroundHeartRate(appContext)) {
             if (database.shouldAutoMonitor()) enqueuePassiveRegistration()
             mutableState.value = mutableState.value.copy(
@@ -639,10 +652,12 @@ class WearRuntime(context: Context) {
 
     private suspend fun recoverSensors() {
         if (!database.shouldAutoMonitor()) return
+        DebugTrace.sensor("WATCHDOG_RECOVERY", "phase=start")
         mutableState.value = mutableState.value.copy(sensorRegistrationState = SensorRegistrationState.RECOVERING)
         withContext(Dispatchers.IO) {
-            runCatching {
-                HealthServices.getClient(appContext).passiveMonitoringClient
+                runCatching {
+                    DebugTrace.sensor("PASSIVE_UNREGISTER", "source=recovery")
+                    HealthServices.getClient(appContext).passiveMonitoringClient
                     .clearPassiveListenerServiceAsync()
                     .get(20, TimeUnit.SECONDS)
             }
@@ -652,6 +667,7 @@ class WearRuntime(context: Context) {
         if (monitoringJob?.isActive != true && PermissionPolicy.hasForegroundHeartRate(appContext)) {
             startForegroundMonitoring()
         }
+        DebugTrace.sensor("WATCHDOG_RECOVERY", "phase=end")
     }
 
     private fun startStatusLoop() {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.anxietywatch.wear.domain.PendingEvent
+import com.anxietywatch.wear.observability.DebugTrace
 import com.anxietywatch.wear.storage.StoredBatch
 import com.anxietywatch.wear.storage.SyncState
 import com.anxietywatch.wear.storage.WearDatabase
@@ -84,6 +85,7 @@ suspend fun dispatchEventNow(event: PendingEvent) {
             batchId?.takeIf { it.isNotEmpty() }?.let { id ->
                 database.markBatchConfirmed(id)
                 database.markTelemetryConfirmedByBatch(id)
+                DebugTrace.telemetry("CONFIRMED", id)
                 runCatching {
                     dataClient.deleteDataItems(
                         Uri.parse("wear://*" + BackendEndpointContract.telemetryPath(id)),
@@ -279,9 +281,11 @@ suspend fun dispatchEventNow(event: PendingEvent) {
         val outstanding = database.pendingBatches(now).filter { it.fromMillis >= trustedSince }
         for (batch in outstanding) {
             val route = BackendEndpointContract.telemetryPath(batch.batchId)
+            val attempt = batch.attempts + 1
+            DebugTrace.telemetry("SEND_ATTEMPT", batch.batchId, "attempt=$attempt")
             try {
                 sendData(node, route, batch.payload.toByteArray())
-                val attempt = batch.attempts + 1
+                DebugTrace.telemetry("SEND_RESULT", batch.batchId, "attempt=$attempt|transport=SUCCESS")
                 database.upsertBatch(
                     batch.copy(
                         state = SyncState.SENT,
@@ -290,7 +294,7 @@ suspend fun dispatchEventNow(event: PendingEvent) {
                     )
                 )
             } catch (e: Exception) {
-                val attempt = batch.attempts + 1
+                DebugTrace.telemetry("SEND_RESULT", batch.batchId, "attempt=$attempt|transport=FAIL")
                 database.markBatchFailed(batch.batchId, attempt, now + backoffMillis(attempt))
             }
         }
@@ -316,8 +320,11 @@ suspend fun dispatchEventNow(event: PendingEvent) {
         }
         if (!database.shouldAutoMonitor()) return false
         val route = BackendEndpointContract.telemetryPath(batchId)
+        DebugTrace.telemetry("CREATED", batchId, "samples=${pending.size}|sequence=deferred")
+        DebugTrace.telemetry("SEND_ATTEMPT", batchId, "attempt=1")
         try {
             sendData(node, route, payload.toByteArray())
+            DebugTrace.telemetry("SEND_RESULT", batchId, "attempt=1|transport=SUCCESS")
             if (!database.shouldAutoMonitor()) return true
             val now = System.currentTimeMillis()
             database.upsertBatch(
@@ -334,6 +341,7 @@ suspend fun dispatchEventNow(event: PendingEvent) {
             )
             database.markTelemetrySent(pending.map { it.id }, batchId)
         } catch (e: Exception) {
+            DebugTrace.telemetry("SEND_RESULT", batchId, "attempt=1|transport=FAIL")
             database.markTelemetryFailed(pending.map { it.id })
         }
         return true
@@ -354,6 +362,8 @@ suspend fun dispatchEventNow(event: PendingEvent) {
         scope.launch {
             if (!database.markBatchRejectedPermanent(batchId)) {
                 Log.d(TAG, "unknown terminal nack")
+            } else {
+                DebugTrace.telemetry("REJECTED_PERMANENT", batchId)
             }
         }
     }

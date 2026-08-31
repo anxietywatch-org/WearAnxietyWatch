@@ -9,6 +9,7 @@ import com.anxietywatch.wear.AnxietyWatchApplication
 import com.anxietywatch.wear.domain.CapabilityStatus
 import com.anxietywatch.wear.domain.SensorKind
 import com.anxietywatch.wear.domain.SensorReading
+import com.anxietywatch.wear.observability.DebugTrace
 import com.anxietywatch.wear.storage.WearDatabase
 
 class PassiveHealthDataService : PassiveListenerService() {
@@ -18,7 +19,11 @@ class PassiveHealthDataService : PassiveListenerService() {
     override fun onNewDataPointsReceived(dataPoints: DataPointContainer) {
         if (!isMonitoringEnabled()) return
         val now = System.currentTimeMillis()
-        dataPoints.getData(DataType.HEART_RATE_BPM).forEach { point ->
+        val heartRatePoints = dataPoints.getData(DataType.HEART_RATE_BPM)
+        if (heartRatePoints.isNotEmpty()) {
+            DebugTrace.sensor("HR_CALLBACK", "ageMs=0|source=passive")
+        }
+        heartRatePoints.forEach { point ->
             val bpm = point.value
             if (bpm in 20.0..240.0) {
                 runtime.acceptPassiveReading(
