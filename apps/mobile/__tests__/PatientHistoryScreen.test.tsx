@@ -61,6 +61,23 @@ describe('PatientHistoryScreen', () => {
     expect(values).toContain('Ansiedad leve');
   });
 
+  test('abre y cierra el detalle de un registro', async () => {
+    const renderer = await renderWithSource(sourceWith(jest.fn(() => Promise.resolve(records))));
+
+    await ReactTestRenderer.act(async () => {
+      renderer.root.findByProps({ accessibilityLabel: 'Abrir registro 25 ago 2026' }).props.onPress();
+    });
+
+    expect(textValues(renderer)).toContain('Detalle del registro');
+    expect(textValues(renderer)).toContain('Reunión');
+
+    await ReactTestRenderer.act(async () => {
+      renderer.root.findByProps({ accessibilityLabel: 'Volver al historial' }).props.onPress();
+    });
+
+    expect(textValues(renderer)).toContain('Historial');
+  });
+
   test('muestra empty state cuando no hay registros', async () => {
     const load = jest.fn<Promise<PatientHistoryRecord[]>, []>(() =>
       Promise.resolve([]),

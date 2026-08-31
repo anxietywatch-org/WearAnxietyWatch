@@ -19,6 +19,7 @@ enum class SyncState {
     SENT,
     CONFIRMED,
     FAILED,
+    REJECTED_PERMANENT,
 }
 
 data class StoredTelemetry(
@@ -42,6 +43,12 @@ data class StoredBatch(
 data class StoredEventOperation(
     val kind: String,
     val event: PendingEvent,
+)
+
+data class PendingMobilePairing(
+    val nonce: String,
+    val sourceNodeId: String,
+    val expiresAtMillis: Long,
 )
 
 class WearDatabase(context: Context) : SQLiteOpenHelper(
@@ -326,6 +333,30 @@ db.execSQL("DROP TABLE events")
     }
 
     @Synchronized
+    internal fun batchById(batchId: String): StoredBatch? = readableDatabase.query(
+        "sync_batches",
+        arrayOf("batch_id", "from_millis", "to_millis", "state", "payload", "attempts", "next_attempt_at", "remote_ack"),
+        "batch_id = ?",
+        arrayOf(batchId),
+        null,
+        null,
+        null,
+        "1",
+    ).use { cursor ->
+        if (!cursor.moveToFirst()) return null
+        StoredBatch(
+            batchId = cursor.getString(0),
+            fromMillis = cursor.getLong(1),
+            toMillis = cursor.getLong(2),
+            state = SyncState.valueOf(cursor.getString(3)),
+            payload = cursor.getString(4),
+            attempts = cursor.getInt(5),
+            nextAttemptAt = cursor.getLong(6),
+            remoteAck = cursor.getInt(7) == 1,
+        )
+    }
+
+    @Synchronized
     fun pendingBatches(now: Long): List<StoredBatch> = readableDatabase.query(
         "sync_batches",
         arrayOf("batch_id", "from_millis", "to_millis", "state", "payload", "attempts", "next_attempt_at", "remote_ack"),
@@ -358,6 +389,23 @@ db.execSQL("DROP TABLE events")
             put("remote_ack", 1)
         }
         writableDatabase.update("sync_batches", values, "batch_id = ?", arrayOf(batchId))
+    }
+
+    @Synchronized
+    fun markBatchRejectedPermanent(batchId: String): Boolean {
+        val values = ContentValues().apply {
+            put("state", SyncState.REJECTED_PERMANENT.name)
+            put("remote_ack", 0)
+        }
+        val updated = writableDatabase.update("sync_batches", values, "batch_id = ?", arrayOf(batchId))
+        if (updated == 0) return false
+        writableDatabase.update(
+            "telemetry",
+            ContentValues().apply { put("sync_state", SyncState.REJECTED_PERMANENT.name) },
+            "batch_id = ?",
+            arrayOf(batchId),
+        )
+        return true
     }
 
     @Synchronized
@@ -681,6 +729,82 @@ db.execSQL("DROP TABLE events")
         )
     }
 
+    @Synchronized
+    fun deleteSetting(key: String) {
+        writableDatabase.delete("settings", "key = ?", arrayOf(key))
+    }
+
+    @Synchronized
+    fun savePendingMobilePairing(nonce: String, sourceNodeId: String, expiresAtMillis: Long) {
+        saveSetting(PAIRING_PENDING_NONCE_KEY, nonce)
+        saveSetting(PAIRING_PENDING_SOURCE_NODE_KEY, sourceNodeId)
+        saveSetting(PAIRING_PENDING_EXPIRES_AT_KEY, expiresAtMillis.toString())
+    }
+
+    @Synchronized
+    fun pendingMobilePairing(): PendingMobilePairing? {
+        val nonce = setting(PAIRING_PENDING_NONCE_KEY)?.takeIf(::isValidInstallationId) ?: return null
+        val sourceNodeId = setting(PAIRING_PENDING_SOURCE_NODE_KEY)?.takeIf(String::isNotBlank) ?: return null
+        val expiresAt = setting(PAIRING_PENDING_EXPIRES_AT_KEY)?.toLongOrNull() ?: return null
+        return PendingMobilePairing(nonce, sourceNodeId, expiresAt)
+    }
+
+    @Synchronized
+    fun clearPendingMobilePairing() {
+        deleteSetting(PAIRING_PENDING_NONCE_KEY)
+        deleteSetting(PAIRING_PENDING_SOURCE_NODE_KEY)
+        deleteSetting(PAIRING_PENDING_EXPIRES_AT_KEY)
+    }
+
+    @Synchronized
+    fun trustedMobileNodeId(): String? = setting(TRUSTED_MOBILE_NODE_ID_KEY)?.takeIf(String::isNotBlank)
+
+    @Synchronized
+    fun saveTrustedMobileNodeId(sourceNodeId: String, establishedAtMillis: Long = System.currentTimeMillis()) {
+        require(sourceNodeId.isNotBlank()) { "Trusted mobile node must not be blank" }
+        saveSetting(TRUSTED_MOBILE_NODE_ID_KEY, sourceNodeId)
+        saveSetting(TRUSTED_MOBILE_NODE_ESTABLISHED_AT_KEY, establishedAtMillis.toString())
+    }
+
+    @Synchronized
+    fun trustedMobileNodeEstablishedAtMillis(): Long? = setting(TRUSTED_MOBILE_NODE_ESTABLISHED_AT_KEY)?.toLongOrNull()
+
+    @Synchronized
+    fun clearTrustedMobileNodeId() {
+        deleteSetting(TRUSTED_MOBILE_NODE_ID_KEY)
+        deleteSetting(TRUSTED_MOBILE_NODE_ESTABLISHED_AT_KEY)
+    }
+
+    @Synchronized
+    fun clearPairingAuthorization() {
+        clearTrustedMobileNodeId()
+        clearPendingMobilePairing()
+    }
+
+    @Synchronized
+    fun isMonitoringEnabled(): Boolean = setting(MONITORING_ENABLED_KEY)?.toBooleanStrictOrNull() ?: false
+
+    /** Durable trust is the authorization for automatic monitoring. */
+    @Synchronized
+    fun shouldAutoMonitor(): Boolean = !trustedMobileNodeId().isNullOrBlank() && isMonitoringEnabled()
+
+    @Synchronized
+    fun saveMonitoringEnabled(enabled: Boolean) {
+        saveSetting(MONITORING_ENABLED_KEY, enabled.toString())
+    }
+
+    @Synchronized
+    fun getOrCreateWearableInstallationId(): String {
+        val existing = setting(WEARABLE_INSTALLATION_ID_KEY)
+            ?.trim()
+            ?.takeIf(::isValidInstallationId)
+        if (existing != null) return existing
+
+        val generated = UUID.randomUUID().toString()
+        saveSetting(WEARABLE_INSTALLATION_ID_KEY, generated)
+        return generated
+    }
+
     private fun trimTelemetry() {
         writableDatabase.delete(
             "telemetry",
@@ -701,8 +825,15 @@ db.execSQL("DROP TABLE events")
         )
     }
 
-companion object {
+    companion object {
         private const val DATABASE_NAME = "anxietywatch-wear.db"
+        private const val WEARABLE_INSTALLATION_ID_KEY = "wearable_installation_id"
+        private const val PAIRING_PENDING_NONCE_KEY = "pairing_pending_nonce"
+        private const val PAIRING_PENDING_SOURCE_NODE_KEY = "pairing_pending_source_node_id"
+        private const val PAIRING_PENDING_EXPIRES_AT_KEY = "pairing_pending_expires_at"
+        private const val TRUSTED_MOBILE_NODE_ID_KEY = "trusted_mobile_node_id"
+        private const val TRUSTED_MOBILE_NODE_ESTABLISHED_AT_KEY = "trusted_mobile_node_established_at"
+        const val MONITORING_ENABLED_KEY = "monitoring_enabled"
         const val EVENT_KIND_SOS = "sos"
         const val EVENT_KIND_SOS_CANCEL = "sos-cancel"
         const val EVENT_KIND_SUSPECTED = "suspected"
@@ -711,6 +842,9 @@ companion object {
         private const val BASELINE_NAME = "heart-rate-v1"
         private const val MAX_ROWS = 10_000
         private const val SEVEN_DAYS_MILLIS = 7L * 24 * 60 * 60 * 1000
+
+        fun isValidInstallationId(value: String): Boolean =
+            runCatching { UUID.fromString(value) }.getOrNull()?.let { it != UUID(0L, 0L) } == true
     }
 }
 

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { LoadState } from '../ui/ScreenStates';
 import {
-  persistedPatientProfileStore,
-  type PatientProfileData,
-  type PatientProfileStore,
+  persistedPatientProfileSource,
 } from './patientProfileStore';
+import type { PatientProfileData, PatientProfileSource } from './patientProfileSource';
 
 export function usePatientProfile(
-  store: PatientProfileStore = persistedPatientProfileStore,
+  source: PatientProfileSource = persistedPatientProfileSource,
 ) {
   const [state, setState] = useState<LoadState<PatientProfileData>>({
     status: 'loading',
@@ -16,7 +15,7 @@ export function usePatientProfile(
   const load = useCallback(async () => {
     setState({ status: 'loading' });
     try {
-      const profile = await store.load();
+      const profile = await source.load();
       setState(profile ? { status: 'content', data: profile } : { status: 'empty' });
     } catch (reason) {
       setState({
@@ -27,7 +26,7 @@ export function usePatientProfile(
             : 'No pudimos cargar tu perfil local.',
       });
     }
-  }, [store]);
+  }, [source]);
 
   useEffect(() => {
     void load();

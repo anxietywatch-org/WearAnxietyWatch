@@ -107,6 +107,13 @@ private fun MonitoringScreen(state: WearUiState, runtime: WearRuntime) {
                 textAlign = TextAlign.Center,
             )
         }
+        Text(
+            text = if (state.monitoringEnabled) "Monitoreo activo" else "Vincula el reloj para activar el monitoreo",
+            color = if (state.monitoringEnabled) WearDesign.CalmGreen else WearDesign.TextMuted,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        )
         PrimaryAction("Respirar ahora") { runtime.navigate(WearScreen.BREATHING) }
         HoldSosButton { runtime.navigate(WearScreen.SOS_CONFIRM) }
         Row(

@@ -2,7 +2,9 @@ package com.anxietywatch.wear.datalayer
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.anxietywatch.wear.domain.PendingEvent
+import com.anxietywatch.wear.observability.DebugTrace
 import com.anxietywatch.wear.storage.StoredBatch
 import com.anxietywatch.wear.storage.SyncState
 import com.anxietywatch.wear.storage.WearDatabase
@@ -83,6 +85,7 @@ suspend fun dispatchEventNow(event: PendingEvent) {
             batchId?.takeIf { it.isNotEmpty() }?.let { id ->
                 database.markBatchConfirmed(id)
                 database.markTelemetryConfirmedByBatch(id)
+                DebugTrace.telemetry("CONFIRMED", id)
                 runCatching {
                     dataClient.deleteDataItems(
                         Uri.parse("wear://*" + BackendEndpointContract.telemetryPath(id)),
@@ -108,8 +111,11 @@ suspend fun dispatchEventNow(event: PendingEvent) {
         }
     }
 
-private suspend fun runSyncCycle(nodeId: String? = null) {
+    private suspend fun runSyncCycle(nodeId: String? = null) {
+        val trustedNode = database.trustedMobileNodeId() ?: return
         val node = nodeId ?: connectedNode()?.id ?: return
+        if (node != trustedNode) return
+        Log.d(TAG, "sync nodeId=$node")
         announceIfNeeded(node)
         // 1. Explicit SOS/SOS_CANCEL always eligible (emergency operations)
         sendPendingSosOperations(node)
@@ -230,8 +236,12 @@ private suspend fun runSyncCycle(nodeId: String? = null) {
 
     private suspend fun connectedNode(): Node? {
         return try {
-            Wearable.getNodeClient(context).connectedNodes.awaitResult().firstOrNull()
-        } catch (_: Exception) {
+            val nodes = Wearable.getNodeClient(context).connectedNodes.awaitResult()
+            val selected = nodes.firstOrNull()
+            Log.d(TAG, "connectedNodes=${nodes.size} selectedNodeId=${selected?.id}")
+            selected
+        } catch (error: Exception) {
+            Log.d(TAG, "connectedNodes error=${error::class.java.simpleName}")
             null
         }
     }
@@ -267,12 +277,15 @@ private suspend fun runSyncCycle(nodeId: String? = null) {
 
     private suspend fun sendOutstandingBatches(node: String): Boolean {
         val now = System.currentTimeMillis()
-        val outstanding = database.pendingBatches(now)
+        val trustedSince = database.trustedMobileNodeEstablishedAtMillis() ?: return false
+        val outstanding = database.pendingBatches(now).filter { it.fromMillis >= trustedSince }
         for (batch in outstanding) {
             val route = BackendEndpointContract.telemetryPath(batch.batchId)
+            val attempt = batch.attempts + 1
+            DebugTrace.telemetry("SEND_ATTEMPT", batch.batchId, "attempt=$attempt")
             try {
                 sendData(node, route, batch.payload.toByteArray())
-                val attempt = batch.attempts + 1
+                DebugTrace.telemetry("SEND_RESULT", batch.batchId, "attempt=$attempt|transport=SUCCESS")
                 database.upsertBatch(
                     batch.copy(
                         state = SyncState.SENT,
@@ -281,7 +294,7 @@ private suspend fun runSyncCycle(nodeId: String? = null) {
                     )
                 )
             } catch (e: Exception) {
-                val attempt = batch.attempts + 1
+                DebugTrace.telemetry("SEND_RESULT", batch.batchId, "attempt=$attempt|transport=FAIL")
                 database.markBatchFailed(batch.batchId, attempt, now + backoffMillis(attempt))
             }
         }
@@ -289,23 +302,30 @@ private suspend fun runSyncCycle(nodeId: String? = null) {
     }
 
     private suspend fun sendNewTelemetryBatches(node: String): Boolean {
+        if (!database.shouldAutoMonitor()) return false
+        val trustedSince = database.trustedMobileNodeEstablishedAtMillis() ?: return false
         var limit = MAX_TELEMETRY_PER_BATCH
-        var pending = database.pendingTelemetry(limit)
+        var pending = database.pendingTelemetry(limit).filter { it.capturedAtEpochMillis >= trustedSince }
         if (pending.isEmpty()) return false
         val batchId = UUID.randomUUID().toString()
         var payload = BackendEndpointContract.telemetryEnvelope(batchId, pending).toString()
         while (payload.toByteArray().size > MAX_BATCH_BYTES && limit > 1) {
             limit = (limit / 2).coerceAtLeast(1)
-            pending = database.pendingTelemetry(limit)
+            pending = database.pendingTelemetry(limit).filter { it.capturedAtEpochMillis >= trustedSince }
             payload = BackendEndpointContract.telemetryEnvelope(batchId, pending).toString()
         }
         if (payload.toByteArray().size > MAX_BATCH_BYTES) {
             database.markTelemetryFailed(listOf(pending.single().id))
             return false
         }
+        if (!database.shouldAutoMonitor()) return false
         val route = BackendEndpointContract.telemetryPath(batchId)
+        DebugTrace.telemetry("CREATED", batchId, "samples=${pending.size}|sequence=deferred")
+        DebugTrace.telemetry("SEND_ATTEMPT", batchId, "attempt=1")
         try {
             sendData(node, route, payload.toByteArray())
+            DebugTrace.telemetry("SEND_RESULT", batchId, "attempt=1|transport=SUCCESS")
+            if (!database.shouldAutoMonitor()) return true
             val now = System.currentTimeMillis()
             database.upsertBatch(
                 StoredBatch(
@@ -321,19 +341,42 @@ private suspend fun runSyncCycle(nodeId: String? = null) {
             )
             database.markTelemetrySent(pending.map { it.id }, batchId)
         } catch (e: Exception) {
+            DebugTrace.telemetry("SEND_RESULT", batchId, "attempt=1|transport=FAIL")
             database.markTelemetryFailed(pending.map { it.id })
         }
         return true
     }
 
     private suspend fun sendMessage(node: String, route: String, payload: ByteArray) {
-        transportOverride?.sendMessage(node, route, payload)
-            ?: messageClient.sendMessage(node, route, payload).awaitResult()
+        try {
+            transportOverride?.sendMessage(node, route, payload)
+                ?: messageClient.sendMessage(node, route, payload).awaitResult()
+            Log.d(TAG, "nodeId=$node path=$route transport=MESSAGE success")
+        } catch (error: Exception) {
+            Log.d(TAG, "nodeId=$node path=$route transport=MESSAGE error=${error::class.java.simpleName}")
+            throw error
+        }
+    }
+
+    fun handleTerminalNack(batchId: String) {
+        scope.launch {
+            if (!database.markBatchRejectedPermanent(batchId)) {
+                Log.d(TAG, "unknown terminal nack")
+            } else {
+                DebugTrace.telemetry("REJECTED_PERMANENT", batchId)
+            }
+        }
     }
 
     private suspend fun sendData(node: String, route: String, payload: ByteArray) {
-        transportOverride?.sendData(node, route, payload)
-            ?: dataClient.putDataItem(urgentItem(route, payload)).awaitResult()
+        try {
+            transportOverride?.sendData(node, route, payload)
+                ?: dataClient.putDataItem(urgentItem(route, payload)).awaitResult()
+            Log.d(TAG, "nodeId=$node path=$route transport=DATA success")
+        } catch (error: Exception) {
+            Log.d(TAG, "nodeId=$node path=$route transport=DATA error=${error::class.java.simpleName}")
+            throw error
+        }
     }
 
     private fun urgentItem(route: String, payload: ByteArray) =
@@ -349,6 +392,7 @@ private suspend fun runSyncCycle(nodeId: String? = null) {
     }
 
     companion object {
+        private const val TAG = "OutboxSyncer"
         private const val MAX_TELEMETRY_PER_BATCH = 50
         private const val MAX_BATCH_BYTES = 95_000
         private const val BASE_BACKOFF_MILLIS = 30_000L

@@ -72,6 +72,14 @@ describe('PatientStatusSummary', () => {
     expect(textValues(highAnxiety)).toContain('Ansiedad alta');
   });
 
+  test('110 BPM puede convivir con ansiedad baja', async () => {
+    const renderer = await renderSummary('bpm-high-low-anxiety');
+    const values = textValues(renderer);
+
+    expect(values).toContain(110);
+    expect(values).toContain('Ansiedad baja');
+  });
+
   test('cambiar mock de BPM no cambia ansiedad', async () => {
     const withBpm = await renderSummary('bpm-low-anxiety');
     const withoutBpm = await renderSummary('no-bpm-known-anxiety');
@@ -89,5 +97,29 @@ describe('PatientStatusSummary', () => {
     expect(values).toContain(88);
     expect(values).toContain('No disponible');
     expect(values).toContain('Sin clasificación');
+  });
+
+  test('muestra reloj sin conexión sin ocultar la última lectura reciente', async () => {
+    const values = textValues(await renderSummary('offline-recent'));
+
+    expect(values).toContain('Reloj sin conexión');
+    expect(values).toContain('Última lectura: Hace 4 min');
+    expect(values).toContain('Datos recientes');
+  });
+
+  test('muestra sincronización pendiente', async () => {
+    expect(textValues(await renderSummary('pending-sync'))).toContain('Sincronización pendiente');
+  });
+
+  test('no infiere conectividad ni actualidad sin timestamp', async () => {
+    const values = textValues(await renderSummary('unknown-connectivity'));
+
+    expect(values).toContain('Estado del reloj desconocido');
+    expect(values).toContain('Última lectura: Estado desconocido');
+    expect(values).toContain('Estado desconocido');
+  });
+
+  test('distingue reloj no disponible de reloj sin conexión', async () => {
+    expect(textValues(await renderSummary('watch-unavailable'))).toContain('Reloj no disponible');
   });
 });

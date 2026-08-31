@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { LoadState } from '../ui/ScreenStates';
 import {
   patientHistoryMockSource,
-  type PatientHistoryRecord,
-  type PatientHistorySource,
 } from './patientHistoryMock';
+import type { PatientHistoryRecord, PatientHistorySource } from './patientHistorySource';
 
 export function usePatientHistory(
   source: PatientHistorySource = patientHistoryMockSource,

@@ -50,6 +50,108 @@ class WearDatabaseTest {
     }
 
     @Test
+    fun `wearable installation id is stable and valid`() {
+        val first = db.getOrCreateWearableInstallationId()
+        val second = db.getOrCreateWearableInstallationId()
+        val restored = WearDatabase(ApplicationProvider.getApplicationContext<Context>())
+
+        assertEquals(first, second)
+        assertEquals(first, restored.getOrCreateWearableInstallationId())
+        assertTrue(java.util.UUID.fromString(first) != java.util.UUID(0L, 0L))
+        restored.close()
+    }
+
+    @Test
+    fun `mobile pairing pending and trusted node are stored in settings`() {
+        val nonce = "123e4567-e89b-12d3-a456-426614174000"
+
+        db.savePendingMobilePairing(nonce, "NODE_A", 10_000L)
+        assertEquals(nonce, db.pendingMobilePairing()?.nonce)
+        assertEquals("NODE_A", db.pendingMobilePairing()?.sourceNodeId)
+        assertEquals(10_000L, db.pendingMobilePairing()?.expiresAtMillis)
+        assertNull(db.trustedMobileNodeId())
+
+        db.saveTrustedMobileNodeId("NODE_A")
+        db.clearPendingMobilePairing()
+
+        assertNull(db.pendingMobilePairing())
+        assertEquals("NODE_A", db.trustedMobileNodeId())
+        assertEquals(0, db.pendingCount())
+    }
+
+    @Test
+    fun `automatic monitoring requires both trust and enabled monitoring`() {
+        db.saveMonitoringEnabled(true)
+        assertTrue(!db.shouldAutoMonitor())
+
+        db.saveTrustedMobileNodeId("NODE_A")
+        assertTrue(db.shouldAutoMonitor())
+
+        db.saveMonitoringEnabled(false)
+        assertTrue(!db.shouldAutoMonitor())
+
+        db.saveMonitoringEnabled(true)
+        db.clearPairingAuthorization()
+        assertTrue(!db.shouldAutoMonitor())
+    }
+
+    @Test
+    fun `trusted mobile node survives database reopen without changing wearable identity`() {
+        val wearableId = db.getOrCreateWearableInstallationId()
+        db.saveTrustedMobileNodeId("NODE_A")
+
+        val restored = WearDatabase(ApplicationProvider.getApplicationContext<Context>())
+
+        assertEquals("NODE_A", restored.trustedMobileNodeId())
+        assertEquals(wearableId, restored.getOrCreateWearableInstallationId())
+        restored.close()
+    }
+
+    @Test
+    fun `pairing authorization cleanup clears trusted and pending state only`() {
+        val wearableId = db.getOrCreateWearableInstallationId()
+        val readingId = db.insertReading(heartRate())
+        db.markTelemetrySent(listOf(readingId), "batch-1")
+        db.upsertBatch(StoredBatch("batch-1", 1L, 2L, SyncState.SENT, "{}", 1, 0L, false))
+        db.saveTrustedMobileNodeId("NODE_A")
+        db.savePendingMobilePairing("123e4567-e89b-12d3-a456-426614174000", "NODE_A", 10_000L)
+
+        db.clearPairingAuthorization()
+
+        assertNull(db.trustedMobileNodeId())
+        assertNull(db.pendingMobilePairing())
+        assertEquals(wearableId, db.getOrCreateWearableInstallationId())
+        assertEquals(1, db.pendingBatches(Long.MAX_VALUE).size)
+        assertEquals(1, db.readableDatabase.rawQuery("SELECT COUNT(*) FROM telemetry", emptyArray()).use { cursor ->
+            cursor.moveToFirst()
+            cursor.getInt(0)
+        })
+    }
+
+    @Test
+    fun `pairing authorization cleanup is idempotent`() {
+        db.saveTrustedMobileNodeId("NODE_A")
+        db.savePendingMobilePairing("123e4567-e89b-12d3-a456-426614174000", "NODE_A", 10_000L)
+
+        db.clearPairingAuthorization()
+        db.clearPairingAuthorization()
+
+        assertNull(db.trustedMobileNodeId())
+        assertNull(db.pendingMobilePairing())
+    }
+
+    @Test
+    fun `clearing expired pending pairing preserves existing trust`() {
+        db.saveTrustedMobileNodeId("NODE_A")
+        db.savePendingMobilePairing("123e4567-e89b-12d3-a456-426614174000", "NODE_A", 10_000L)
+
+        db.clearPendingMobilePairing()
+
+        assertEquals("NODE_A", db.trustedMobileNodeId())
+        assertNull(db.pendingMobilePairing())
+    }
+
+    @Test
     fun `pendingCount matches pending telemetry`() {
         db.insertReading(heartRate())
         db.insertReading(motion())
@@ -109,6 +211,46 @@ class WearDatabaseTest {
 
         db.markBatchConfirmed("batch-1")
         assertTrue(db.pendingBatches(now = Long.MAX_VALUE).none { it.batchId == "batch-1" })
+    }
+
+    @Test
+    fun `permanent rejection removes batch and readings from retry queries`() {
+        val readingId = db.insertReading(
+            SensorReading.HeartRate(
+                bpm = 80.0,
+                ibiMillis = null,
+                signalQuality = 1.0,
+                capturedAtEpochMillis = 1L,
+                source = "test",
+            ),
+        )
+        db.markTelemetrySent(listOf(readingId), "batch-rejected")
+        db.upsertBatch(
+            StoredBatch("batch-rejected", 1L, 2L, SyncState.SENT, "{}", 1, 0L, false),
+        )
+
+        assertTrue(db.markBatchRejectedPermanent("batch-rejected"))
+        assertTrue(db.pendingBatches(Long.MAX_VALUE).none { it.batchId == "batch-rejected" })
+        assertEquals(0, db.pendingCount())
+        assertEquals(1, db.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM telemetry WHERE sync_state = ?",
+            arrayOf(SyncState.REJECTED_PERMANENT.name),
+        ).use { cursor -> cursor.moveToFirst(); cursor.getInt(0) })
+    }
+
+    @Test
+    fun `unknown permanent rejection does not create a batch`() {
+        assertEquals(false, db.markBatchRejectedPermanent("unknown-batch"))
+        assertTrue(db.pendingBatches(Long.MAX_VALUE).isEmpty())
+    }
+
+    @Test
+    fun `permanent rejection is idempotent`() {
+        db.upsertBatch(StoredBatch("batch-rejected", 1L, 2L, SyncState.SENT, "{}", 1, 0L, false))
+
+        assertTrue(db.markBatchRejectedPermanent("batch-rejected"))
+        assertTrue(db.markBatchRejectedPermanent("batch-rejected"))
+        assertTrue(db.pendingBatches(Long.MAX_VALUE).none { it.batchId == "batch-rejected" })
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.anxietywatch.mobile.fog
 
 import android.content.Context
+import android.util.Log
 import com.anxietywatch.mobile.fog.room.FogDatabase
 import com.anxietywatch.mobile.fog.room.FogOutboxEntry
 import com.facebook.react.bridge.ReactApplicationContext
@@ -34,12 +35,21 @@ object FogBridge {
 
     @Synchronized
     fun enqueueInbound(context: Context, kind: String, key: String, envelope: String) {
+        if (kind.isBlank() || key.isBlank() || envelope.isBlank()) {
+            Log.d(TAG, "kind=$kind entityId=$key rejected reason=invalid_input")
+            return
+        }
         val dao = FogDatabase.get(context).fogOutboxDao()
         cleanupRetained(context)
         // UNIQUE(kind, entity_id) + IGNORE: deduplica sin sobrescribir el
         // estado de confirmación si el sobre ya fue procesado.
-        dao.insert(FogOutboxEntry(kind = kind, entityId = key, payload = envelope))
+        val inserted = dao.insert(FogOutboxEntry(kind = kind, entityId = key, payload = envelope))
+        Log.d(TAG, "kind=$kind entityId=$key ${if (inserted == -1L) "duplicate" else "inserted"}")
         emitListener?.invoke(envelope)
+    }
+
+    fun logSchedulerRequested(kind: String, entityId: String) {
+        Log.d(TAG, "kind=$kind entityId=$entityId scheduler solicitado")
     }
 
     @Synchronized
@@ -123,4 +133,6 @@ object FogBridge {
         if (separator <= 0 || separator >= key.length - 1) return null
         return key.substring(0, separator) to key.substring(separator + 1)
     }
+
+    private const val TAG = "FogBridge"
 }

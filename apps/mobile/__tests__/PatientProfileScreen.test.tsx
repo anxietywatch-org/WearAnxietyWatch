@@ -2,19 +2,16 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Text } from 'react-native';
 import { PatientProfileScreen } from '../src/profile/PatientProfileScreen';
-import type {
-  PatientProfileData,
-  PatientProfileStore,
-} from '../src/profile/patientProfileStore';
+import type { PatientProfileData, PatientProfileSource } from '../src/profile/patientProfileSource';
 
-function storeWith(load: jest.Mock<Promise<PatientProfileData | null>, []>): PatientProfileStore {
+function sourceWith(load: jest.Mock<Promise<PatientProfileData | null>, []>): PatientProfileSource {
   return { load };
 }
 
-async function renderWithStore(store: PatientProfileStore) {
+async function renderWithSource(source: PatientProfileSource) {
   let renderer: ReactTestRenderer.ReactTestRenderer | null = null;
   await ReactTestRenderer.act(async () => {
-    renderer = ReactTestRenderer.create(<PatientProfileScreen store={store} />);
+    renderer = ReactTestRenderer.create(<PatientProfileScreen source={source} />);
   });
 
   return renderer!;
@@ -34,7 +31,7 @@ describe('PatientProfileScreen', () => {
         emailVerified: true,
       }),
     );
-    const renderer = await renderWithStore(storeWith(load));
+    const renderer = await renderWithSource(sourceWith(load));
     const values = textValues(renderer);
 
     expect(values).toContain('Ana Paciente');
@@ -47,7 +44,7 @@ describe('PatientProfileScreen', () => {
     const load = jest.fn<Promise<PatientProfileData | null>, []>(() =>
       Promise.resolve({ email: 'ana@example.com' }),
     );
-    const renderer = await renderWithStore(storeWith(load));
+    const renderer = await renderWithSource(sourceWith(load));
     const values = textValues(renderer);
 
     expect(values).toContain('ana@example.com');
@@ -58,7 +55,7 @@ describe('PatientProfileScreen', () => {
     const load = jest.fn<Promise<PatientProfileData | null>, []>(() =>
       Promise.resolve(null),
     );
-    const renderer = await renderWithStore(storeWith(load));
+    const renderer = await renderWithSource(sourceWith(load));
 
     expect(textValues(renderer)).toContain('No hay perfil local disponible.');
   });
@@ -67,7 +64,7 @@ describe('PatientProfileScreen', () => {
     const load = jest.fn<Promise<PatientProfileData | null>, []>(() =>
       Promise.reject(new Error('Perfil local no disponible')),
     );
-    const renderer = await renderWithStore(storeWith(load));
+    const renderer = await renderWithSource(sourceWith(load));
 
     expect(textValues(renderer)).toContain('Perfil local no disponible');
 

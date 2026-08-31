@@ -26,6 +26,8 @@ class OutboxSyncerSchedulerTest {
 
     @Before fun setUp() {
         db = WearDatabase(ApplicationProvider.getApplicationContext<Context>())
+        db.saveTrustedMobileNodeId("phone", t - 2_000)
+        db.saveMonitoringEnabled(true)
         transport = RecordingTransport()
     }
 
@@ -73,6 +75,60 @@ class OutboxSyncerSchedulerTest {
         syncer().syncOnceForTest("phone")
         assertTrue(transport.data.isNotEmpty())
         assertTrue(transport.messages.toString(), transport.messages.any { it.contains("suspected/$id") })
+    }
+
+    @Test fun `pre pairing telemetry is preserved but not sent after trust`() = runBlocking {
+        db.clearPairingAuthorization()
+        db.insertReading(SensorReading.HeartRate(bpm = 80.0, ibiMillis = null, signalQuality = 1.0, capturedAtEpochMillis = t - 5_000, source = "test"))
+        db.markTelemetrySent(listOf(db.insertReading(SensorReading.HeartRate(bpm = 81.0, ibiMillis = null, signalQuality = 1.0, capturedAtEpochMillis = t - 4_000, source = "test"))), "old-batch")
+        db.upsertBatch(com.anxietywatch.wear.storage.StoredBatch("old-batch", t - 4_000, t - 4_000, com.anxietywatch.wear.storage.SyncState.SENT, "{}", 1, 0L, false))
+        db.saveTrustedMobileNodeId("phone", t)
+
+        syncer().syncOnceForTest("phone")
+
+        assertFalse(transport.data.any { it.startsWith(BackendEndpointContract.TELEMETRY_ENDPOINT) })
+        assertEquals(1, db.pendingBatches(Long.MAX_VALUE).size)
+    }
+
+    @Test fun `disabled monitoring does not materialize pending readings`() = runBlocking {
+        val batchesBefore = db.pendingBatches(Long.MAX_VALUE).map { it.batchId }.toSet()
+        db.saveMonitoringEnabled(false)
+        db.insertReading(
+            SensorReading.HeartRate(
+                bpm = 80.0,
+                ibiMillis = null,
+                signalQuality = 1.0,
+                capturedAtEpochMillis = t - 1_000,
+                source = "test",
+            ),
+        )
+
+        syncer().syncOnceForTest("phone")
+
+        val batchesAfter = db.pendingBatches(Long.MAX_VALUE).map { it.batchId }.toSet()
+        assertEquals(batchesBefore, batchesAfter)
+    }
+
+    @Test fun `existing outbox batch can be delivered while monitoring is disabled`() = runBlocking {
+        val batchesBefore = db.pendingBatches(Long.MAX_VALUE).map { it.batchId }.toSet()
+        db.insertReading(
+            SensorReading.HeartRate(
+                bpm = 80.0,
+                ibiMillis = null,
+                signalQuality = 1.0,
+                capturedAtEpochMillis = t - 1_000,
+                source = "test",
+            ),
+        )
+        syncer().syncOnceForTest("phone")
+        val batch = db.pendingBatches(Long.MAX_VALUE).first { it.batchId !in batchesBefore }
+        db.saveMonitoringEnabled(false)
+        transport.data.clear()
+
+        syncer().syncOnceForTest("phone")
+
+        assertTrue(transport.data.isNotEmpty())
+        assertTrue(db.pendingBatches(Long.MAX_VALUE).any { it.batchId == batch.batchId })
     }
 
     private fun event(id: String) = PendingEvent(id, t, MonitoringState.USER_VALIDATION, .8, "test")

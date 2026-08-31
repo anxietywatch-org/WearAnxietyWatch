@@ -9,14 +9,21 @@ import com.anxietywatch.wear.AnxietyWatchApplication
 import com.anxietywatch.wear.domain.CapabilityStatus
 import com.anxietywatch.wear.domain.SensorKind
 import com.anxietywatch.wear.domain.SensorReading
+import com.anxietywatch.wear.observability.DebugTrace
+import com.anxietywatch.wear.storage.WearDatabase
 
 class PassiveHealthDataService : PassiveListenerService() {
     private val runtime
         get() = (application as AnxietyWatchApplication).runtime
 
     override fun onNewDataPointsReceived(dataPoints: DataPointContainer) {
+        if (!isMonitoringEnabled()) return
         val now = System.currentTimeMillis()
-        dataPoints.getData(DataType.HEART_RATE_BPM).forEach { point ->
+        val heartRatePoints = dataPoints.getData(DataType.HEART_RATE_BPM)
+        if (heartRatePoints.isNotEmpty()) {
+            DebugTrace.sensor("HR_CALLBACK", "ageMs=0|source=passive")
+        }
+        heartRatePoints.forEach { point ->
             val bpm = point.value
             if (bpm in 20.0..240.0) {
                 runtime.acceptPassiveReading(
@@ -42,12 +49,14 @@ class PassiveHealthDataService : PassiveListenerService() {
     }
 
     override fun onUserActivityInfoReceived(info: UserActivityInfo) {
+        if (!isMonitoringEnabled()) return
         runtime.setPhysicalActivity(
             info.userActivityState == UserActivityState.USER_ACTIVITY_EXERCISE,
         )
     }
 
     override fun onPermissionLost() {
+        if (!isMonitoringEnabled()) return
         runtime.acceptPassiveReading(
             SensorReading.Availability(
                 kind = SensorKind.HEART_RATE,
@@ -58,4 +67,6 @@ class PassiveHealthDataService : PassiveListenerService() {
             ),
         )
     }
+
+    private fun isMonitoringEnabled(): Boolean = WearDatabase(applicationContext).use { it.shouldAutoMonitor() }
 }
