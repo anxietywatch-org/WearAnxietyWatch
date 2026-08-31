@@ -49,6 +49,9 @@ class FakeSensorProvider(
                     variance = if (anomaly) 0.02 else 0.04,
                     capturedAtEpochMillis = System.currentTimeMillis(),
                     source = providerName,
+                    x = if (anomaly) 0.3 else 0.02,
+                    y = if (anomaly) 0.4 else 0.05,
+                    z = 0.98,
                 ),
             )
             tick += 1

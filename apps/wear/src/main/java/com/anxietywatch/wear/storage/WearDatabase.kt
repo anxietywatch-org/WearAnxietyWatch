@@ -817,7 +817,9 @@ private fun parseBaseline(json: JSONObject): BaselineSnapshot = BaselineSnapshot
 
 private fun SensorReading.typeName(): String = when (this) {
     is SensorReading.HeartRate -> "heart_rate"
-    is SensorReading.Motion -> "motion"
+    // "accelerometer" (no "motion") es lo que espera el móvil en applyTelemetryReading;
+    // con "motion" el record se descartaba silenciosamente.
+    is SensorReading.Motion -> "accelerometer"
     is SensorReading.Steps -> "steps"
     is SensorReading.SkinTemperature -> "skin_temperature"
     is SensorReading.Availability -> "availability"
@@ -830,6 +832,9 @@ private fun SensorReading.toJson(): JSONObject = when (this) {
         .put("signalQuality", signalQuality)
         .put("source", source)
     is SensorReading.Motion -> JSONObject()
+        .put("x", x)
+        .put("y", y)
+        .put("z", z)
         .put("magnitudeG", magnitudeG)
         .put("variance", variance)
         .put("source", source)

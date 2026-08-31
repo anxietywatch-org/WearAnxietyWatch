@@ -53,6 +53,11 @@ sealed interface SensorReading {
         val variance: Double,
         override val capturedAtEpochMillis: Long,
         override val source: String,
+        // Ejes reales en g (media por eje sobre la ventana). magnitudeG queda para
+        // detección/ML; el contrato Wear->móvil transporta x/y/z, no la magnitud.
+        val x: Double = 0.0,
+        val y: Double = 0.0,
+        val z: Double = 0.0,
     ) : SensorReading
 
     data class Steps(

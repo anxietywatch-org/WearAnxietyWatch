@@ -61,6 +61,9 @@ class AndroidMotionSensorProvider(
         }
 
         val magnitudes = ArrayList<Double>(32)
+        val xs = ArrayList<Double>(32)
+        val ys = ArrayList<Double>(32)
+        val zs = ArrayList<Double>(32)
         var windowStartedAt = System.currentTimeMillis()
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
@@ -70,12 +73,23 @@ class AndroidMotionSensorProvider(
                 val y = event.values[1] / gravity
                 val z = event.values[2] / gravity
                 magnitudes += sqrt(x * x + y * y + z * z)
+                xs += x; ys += y; zs += z
                 val now = System.currentTimeMillis()
                 if (now - windowStartedAt >= 1_000 && magnitudes.isNotEmpty()) {
                     val mean = magnitudes.average()
                     val variance = magnitudes.sumOf { value -> (value - mean) * (value - mean) } / magnitudes.size
-                    trySend(SensorReading.Motion(mean, variance, now, providerName))
-                    magnitudes.clear()
+                    trySend(
+                        SensorReading.Motion(
+                            magnitudeG = mean,
+                            variance = variance,
+                            capturedAtEpochMillis = now,
+                            source = providerName,
+                            x = xs.average(),
+                            y = ys.average(),
+                            z = zs.average(),
+                        ),
+                    )
+                    magnitudes.clear(); xs.clear(); ys.clear(); zs.clear()
                     windowStartedAt = now
                 }
             }
